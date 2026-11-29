@@ -9,10 +9,10 @@ BROKERS = os.getenv(
 QUEUE = "orders"
 
 
-current = 0   
+current = 0  # index of the last working broker
 
 
-def send(body): 
+def send(body):
     global current
     for offset in range(len(BROKERS)):
         idx = (current + offset) % len(BROKERS)
@@ -29,7 +29,6 @@ def send(body):
         except requests.RequestException:
             print(f"Broker {url} unavailable, trying next...")
     return None, None
-
 
 for i in range(1, 501):
     url, result = send(f"Order number {i}")
