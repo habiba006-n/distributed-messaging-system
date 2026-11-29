@@ -23,7 +23,8 @@ services:
     build: .
     command: python producer.py
     environment:
-      - BROKER_URL=http://broker1:8000
+      - PYTHONUNBUFFERED=1
+      - BROKER_URLS=http://broker1:8000,http://broker2:8000,http://broker3:8000
     depends_on:
       - broker1
     restart: on-failure
@@ -32,7 +33,8 @@ services:
     build: .
     command: python consumer.py
     environment:
-      - BROKER_URL=http://broker1:8000
+      - PYTHONUNBUFFERED=1
+      - BROKER_URLS=http://broker1:8000,http://broker2:8000,http://broker3:8000
     depends_on:
       - broker1
     restart: on-failure
