@@ -38,3 +38,30 @@ services:
     depends_on:
       - broker1
     restart: on-failure
+
+  postgres:
+    image: postgres:16
+    environment:
+      - POSTGRES_USER=chat
+      - POSTGRES_PASSWORD=chatpass
+      - POSTGRES_DB=chatdb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chat -d chatdb"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  users:
+    build: .
+    command: uvicorn users_service:app --host 0.0.0.0 --port 9000
+    environment:
+      - DATABASE_URL=postgresql://chat:chatpass@postgres:5432/chatdb
+    ports:
+      - "9000:9000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  pgdata:

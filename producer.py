@@ -9,9 +9,14 @@ BROKERS = os.getenv(
 QUEUE = "orders"
 
 
-def send(body):
-    """يجرّب كل وسيط بالترتيب حتى ينجح أحدها"""
-    for url in BROKERS:
+current = 0   
+
+
+def send(body): 
+    global current
+    for offset in range(len(BROKERS)):
+        idx = (current + offset) % len(BROKERS)
+        url = BROKERS[idx]
         try:
             r = requests.post(
                 f"{url}/queues/{QUEUE}/messages",
@@ -19,6 +24,7 @@ def send(body):
                 timeout=2,
             )
             r.raise_for_status()
+            current = idx
             return url, r.json()
         except requests.RequestException:
             print(f"Broker {url} unavailable, trying next...")

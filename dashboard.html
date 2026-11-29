@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Messaging Dashboard</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f4f4; padding: 20px; }
+    h1 { text-align: center; }
+    .container { display: flex; gap: 20px; justify-content: center; flex-wrap: wrap; }
+    .card { width: 250px; padding: 20px; border-radius: 10px; color: white; }
+    .up { background: #2e9e4f; }
+    .down { background: #c0392b; }
+    .card h2 { margin-top: 0; }
+  </style>
+</head>
+<body>
+  <h1>Distributed Messaging System</h1>
+  <div class="container" id="brokers"></div>
+
+  <script>
+    const BROKERS = [
+      { name: "broker1", url: "http://localhost:8001" },
+      { name: "broker2", url: "http://localhost:8002" },
+      { name: "broker3", url: "http://localhost:8003" },
+    ];
+
+    async function refresh() {
+      const container = document.getElementById("brokers");
+      let html = "";
+      for (const b of BROKERS) {
+        try {
+          const res = await fetch(b.url + "/stats");
+          const data = await res.json();
+          const queues = Object.entries(data.queues)
+            .map(([name, n]) => `<p>${name}: ${n} messages</p>`)
+            .join("") || "<p>No queues</p>";
+          html += `<div class="card up"><h2>${b.name}</h2>
+                   <p><b>UP</b></p>${queues}
+                   <p>in flight: ${data.in_flight}</p></div>`;
+        } catch (e) {
+          html += `<div class="card down"><h2>${b.name}</h2><p><b>DOWN</b></p></div>`;
+        }
+      }
+      container.innerHTML = html;
+    }
+
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>

@@ -6,9 +6,16 @@ import os
 import requests
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel 
+from fastapi.middleware.cors import CORSMiddleware
 
 
 app = FastAPI(title="Mini Message Broker")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 queues = {}
 
