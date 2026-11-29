@@ -2,9 +2,11 @@ import asyncio
 import time
 from collections import deque
 from uuid import uuid4
-
+import os
+import requests
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel 
+
 
 app = FastAPI(title="Mini Message Broker")
 
@@ -13,9 +15,12 @@ queues = {}
 in_flight = {}
 
 ACK_TIMEOUT = 10  
+PEERS = [p for p in os.getenv("PEERS", "").split(",") if p]
+
 
 class MessageIn(BaseModel):
     body: str
+    id: str | None = None
 
 
 @app.get("/")
@@ -27,8 +32,20 @@ def hello():
 def publish(queue_name: str, msg: MessageIn):
     if queue_name not in queues:
         queues[queue_name] = deque()
-    message = {"id": str(uuid4()), "body": msg.body}
+    message = {"id": msg.id or str(uuid4()), "body": msg.body}
     queues[queue_name].append(message)
+
+    if msg.id is None:
+        for peer in PEERS:
+            try:
+                requests.post(
+                    f"{peer}/queues/{queue_name}/messages",
+                    json=message,
+                    timeout=2,
+                )
+            except requests.RequestException:
+                print(f"Could not replicate to {peer}")
+
     return {"status": "published", "id": message["id"]}
 
 

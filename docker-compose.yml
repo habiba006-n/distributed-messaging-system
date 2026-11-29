@@ -1,24 +1,38 @@
 services:
-  broker:
+  broker1:
+    build: .
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    environment:
+      - PEERS=http://broker2:8000,http://broker3:8000
+    ports:
+      - "8001:8000"
+
+  broker2:
     build: .
     command: uvicorn main:app --host 0.0.0.0 --port 8000
     ports:
-      - "8000:8000"
+      - "8002:8000"
+
+  broker3:
+    build: .
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8003:8000"
 
   producer:
     build: .
     command: python producer.py
     environment:
-      - BROKER_URL=http://broker:8000
+      - BROKER_URL=http://broker1:8000
     depends_on:
-      - broker
+      - broker1
     restart: on-failure
 
   consumer:
     build: .
     command: python consumer.py
     environment:
-      - BROKER_URL=http://broker:8000
+      - BROKER_URL=http://broker1:8000
     depends_on:
-      - broker
+      - broker1
     restart: on-failure
