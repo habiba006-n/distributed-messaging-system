@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat - Sign in</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; background: #e9edf0; margin: 0;
+           min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+    .box { background: white; width: 360px; max-width: 92vw; padding: 28px;
+           border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); }
+    h1 { margin: 0 0 4px; font-size: 22px; text-align: center; color: #128c7e; }
+    .sub { text-align: center; color: #777; font-size: 13px; margin-bottom: 18px; }
+    .tabs { display: flex; margin-bottom: 10px; border-bottom: 2px solid #eee; }
+    .tab { flex: 1; padding: 10px; background: none; border: none; cursor: pointer;
+           font-size: 15px; color: #777; }
+    .tab.active { color: #128c7e; font-weight: bold; border-bottom: 3px solid #128c7e;
+                  margin-bottom: -2px; }
+    label { display: block; font-size: 13px; color: #555; margin: 12px 0 4px; }
+    input { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 15px; }
+    button.main { width: 100%; margin-top: 18px; padding: 11px; background: #128c7e;
+                  color: white; border: none; border-radius: 6px; font-size: 16px; cursor: pointer; }
+    button.main:disabled { opacity: .6; cursor: wait; }
+    button.link { background: none; border: none; color: #128c7e; cursor: pointer;
+                  font-size: 14px; margin-top: 14px; text-decoration: underline; }
+    .msg { margin-top: 14px; padding: 10px; border-radius: 6px; font-size: 14px; display: none; }
+    .msg.error { display: block; background: #fdecea; color: #b3261e; }
+    .msg.ok { display: block; background: #e6f4ea; color: #1e7b34; }
+    ul { padding-left: 20px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Distributed Chat</h1>
+    <div class="sub">Powered by our own message broker</div>
+
+    <!-- Sign in / register view -->
+    <div id="auth-view">
+      <div class="tabs">
+        <button class="tab active" id="tab-login" type="button">Login</button>
+        <button class="tab" id="tab-register" type="button">Register</button>
+      </div>
+      <form id="auth-form">
+        <label for="username">Username</label>
+        <input id="username" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button class="main" id="submit-btn" type="submit">Login</button>
+      </form>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <!-- Home view (after login) -->
+    <div id="home-view" class="hidden">
+      <h2 id="welcome"></h2>
+      <p>Registered users:</p>
+      <ul id="user-list"></ul>
+      <button class="link" id="logout-btn" type="button">Log out</button>
+    </div>
+  </div>
+
+  <script>
+    const USERS_URL = "http://localhost:9000";
+    let mode = "login";
+
+    const authView = document.getElementById("auth-view");
+    const homeView = document.getElementById("home-view");
+    const msgBox = document.getElementById("msg");
+    const submitBtn = document.getElementById("submit-btn");
+
+    // Token storage (wrapped in try/catch in case the browser blocks it)
+    function saveToken(t) { try { localStorage.setItem("token", t); } catch (e) {} }
+    function loadToken() { try { return localStorage.getItem("token"); } catch (e) { return null; } }
+    function clearToken() { try { localStorage.removeItem("token"); } catch (e) {} }
+
+    function showMessage(text, type) {
+      msgBox.textContent = text;
+      msgBox.className = "msg " + type;
+    }
+
+    function setMode(newMode) {
+      mode = newMode;
+      document.getElementById("tab-login").classList.toggle("active", mode === "login");
+      document.getElementById("tab-register").classList.toggle("active", mode === "register");
+      submitBtn.textContent = mode === "login" ? "Login" : "Create account";
+      msgBox.className = "msg";
+    }
+
+    function errorText(res, data) {
+      if (res.status === 409) return "This username is already taken.";
+      if (res.status === 401) return "Wrong username or password.";
+      if (data && typeof data.detail === "string") return data.detail;
+      return "Something went wrong (code " + res.status + ").";
+    }
+
+    async function post(path, body) {
+      const res = await fetch(USERS_URL + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      let data = null;
+      try { data = await res.json(); } catch (e) {}
+      return { res, data };
+    }
+
+    async function showHome(username) {
+      authView.classList.add("hidden");
+      homeView.classList.remove("hidden");
+      document.getElementById("welcome").textContent = "Welcome, " + username;
+      const list = document.getElementById("user-list");
+      list.textContent = "";
+      try {
+        const res = await fetch(USERS_URL + "/users");
+        const data = await res.json();
+        for (const name of data.users) {
+          const li = document.createElement("li");
+          li.textContent = name;  // textContent, never innerHTML (prevents XSS)
+          list.appendChild(li);
+        }
+      } catch (e) {
+        list.textContent = "Could not load users.";
+      }
+    }
+
+    function showAuth() {
+      homeView.classList.add("hidden");
+      authView.classList.remove("hidden");
+    }
+
+    async function onSubmit(event) {
+      event.preventDefault();
+      const username = document.getElementById("username").value;
+      const password = document.getElementById("password").value;
+      submitBtn.disabled = true;
+      try {
+        if (mode === "register") {
+          const r = await post("/register", { username, password });
+          if (!r.res.ok) { showMessage(errorText(r.res, r.data), "error"); return; }
+        }
+        const l = await post("/login", { username, password });
+        if (!l.res.ok) { showMessage(errorText(l.res, l.data), "error"); return; }
+        saveToken(l.data.token);
+        document.getElementById("auth-form").reset();
+        await showHome(l.data.username);
+      } catch (e) {
+        showMessage("Cannot reach the users service. Is Docker running?", "error");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    }
+
+    async function init() {
+      const token = loadToken();
+      if (!token) return;
+      try {
+        const res = await fetch(USERS_URL + "/verify?token=" + encodeURIComponent(token));
+        if (res.ok) {
+          const data = await res.json();
+          await showHome(data.username);
+        } else {
+          clearToken();
+        }
+      } catch (e) {}
+    }
+
+    document.getElementById("tab-login").addEventListener("click", () => setMode("login"));
+    document.getElementById("tab-register").addEventListener("click", () => setMode("register"));
+    document.getElementById("auth-form").addEventListener("submit", onSubmit);
+    document.getElementById("logout-btn").addEventListener("click", () => {
+      clearToken();
+      showAuth();
+    });
+
+    init();
+  </script>
+</body>
+</html>
