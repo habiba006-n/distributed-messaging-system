@@ -1,0 +1,24 @@
+services:
+  broker:
+    build: .
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+
+  producer:
+    build: .
+    command: python producer.py
+    environment:
+      - BROKER_URL=http://broker:8000
+    depends_on:
+      - broker
+    restart: on-failure
+
+  consumer:
+    build: .
+    command: python consumer.py
+    environment:
+      - BROKER_URL=http://broker:8000
+    depends_on:
+      - broker
+    restart: on-failure

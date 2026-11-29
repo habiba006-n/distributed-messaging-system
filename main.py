@@ -12,8 +12,7 @@ queues = {}
 
 in_flight = {}
 
-ACK_TIMEOUT = 10  # ثوانٍ ننتظر فيها الـ ack قبل إعادة الرسالة
-
+ACK_TIMEOUT = 10  
 
 class MessageIn(BaseModel):
     body: str
@@ -34,8 +33,7 @@ def publish(queue_name: str, msg: MessageIn):
 
 
 @app.get("/queues/{queue_name}/messages")
-def consume(queue_name: str):
-    """المستقبل يطلب أول رسالة في الطابور"""
+def consume(queue_name: str): 
     if queue_name not in queues or len(queues[queue_name]) == 0:
         raise HTTPException(status_code=404, detail="No messages")
     message = queues[queue_name].popleft()
@@ -57,8 +55,7 @@ def stats():
         "in_flight": len(in_flight),
     }
     
-async def redelivery_checker():
-    """يعمل في الخلفية: يعيد الرسائل التي لم تُؤكَّد في الوقت المحدد"""
+async def redelivery_checker(): 
     while True:
         await asyncio.sleep(1)
         now = time.time()
