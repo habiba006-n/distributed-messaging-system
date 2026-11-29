@@ -63,5 +63,22 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+
+
+  gateway:
+    build: .
+    command: uvicorn gateway:app --host 0.0.0.0 --port 9100
+    environment:
+      - USERS_URL=http://users:9000
+      - BROKER_URLS=http://broker1:8000,http://broker2:8000,http://broker3:8000
+      - DATABASE_URL=postgresql://chat:chatpass@postgres:5432/chatdb
+    ports:
+      - "9100:9100"
+    depends_on:
+      - users
+      - broker1
+
+
 volumes:
   pgdata:

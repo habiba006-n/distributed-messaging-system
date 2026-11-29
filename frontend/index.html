@@ -3,11 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Chat - Sign in</title>
+  <title>Distributed Chat</title>
   <style>
     * { box-sizing: border-box; }
     body { font-family: Arial, sans-serif; background: #e9edf0; margin: 0;
            min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+    .hidden { display: none !important; }
+
+    /* ---------- login box ---------- */
     .box { background: white; width: 360px; max-width: 92vw; padding: 28px;
            border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); }
     h1 { margin: 0 0 4px; font-size: 22px; text-align: center; color: #128c7e; }
@@ -19,73 +22,119 @@
                   margin-bottom: -2px; }
     label { display: block; font-size: 13px; color: #555; margin: 12px 0 4px; }
     input { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 15px; }
-    button.main { width: 100%; margin-top: 18px; padding: 11px; background: #128c7e;
-                  color: white; border: none; border-radius: 6px; font-size: 16px; cursor: pointer; }
-    button.main:disabled { opacity: .6; cursor: wait; }
-    button.link { background: none; border: none; color: #128c7e; cursor: pointer;
-                  font-size: 14px; margin-top: 14px; text-decoration: underline; }
+    button.main-btn { width: 100%; margin-top: 18px; padding: 11px; background: #128c7e;
+                      color: white; border: none; border-radius: 6px; font-size: 16px; cursor: pointer; }
+    button.main-btn:disabled { opacity: .6; cursor: wait; }
     .msg { margin-top: 14px; padding: 10px; border-radius: 6px; font-size: 14px; display: none; }
     .msg.error { display: block; background: #fdecea; color: #b3261e; }
-    .msg.ok { display: block; background: #e6f4ea; color: #1e7b34; }
-    ul { padding-left: 20px; }
-    .hidden { display: none; }
+
+    /* ---------- chat view ---------- */
+    #chat-view { width: 900px; max-width: 98vw; height: 600px; max-height: 96vh;
+                 background: white; border-radius: 12px; display: flex; overflow: hidden;
+                 box-shadow: 0 4px 16px rgba(0,0,0,.12); }
+    .side { width: 260px; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
+    .side-head { padding: 14px; background: #128c7e; color: white; }
+    .side-head .me { font-weight: bold; }
+    .status { font-size: 12px; margin-top: 4px; }
+    .status.on::before { content: "● "; color: #7CFC9A; }
+    .status.off::before { content: "● "; color: #ff8a80; }
+    .side-head button { margin-top: 8px; background: rgba(255,255,255,.2); color: white;
+                        border: none; padding: 5px 10px; border-radius: 5px; cursor: pointer; }
+    .contacts { flex: 1; overflow-y: auto; }
+    .contact { padding: 12px 14px; cursor: pointer; border-bottom: 1px solid #f0f0f0;
+               display: flex; justify-content: space-between; align-items: center; }
+    .contact:hover { background: #f7f7f7; }
+    .contact.active { background: #e7f5f3; }
+    .badge { background: #25d366; color: white; border-radius: 10px; padding: 1px 7px; font-size: 12px; }
+    .main { flex: 1; display: flex; flex-direction: column; background: #efe9e0; min-width: 0; }
+    .main-head { padding: 14px; background: #f6f6f6; border-bottom: 1px solid #ddd; font-weight: bold; }
+    .messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+    .empty { margin: auto; color: #888; text-align: center; }
+    .bubble { max-width: 70%; padding: 7px 10px; border-radius: 8px; font-size: 14px;
+              word-wrap: break-word; box-shadow: 0 1px 1px rgba(0,0,0,.1); }
+    .bubble.me { align-self: flex-end; background: #d9fdd3; }
+    .bubble.them { align-self: flex-start; background: white; }
+    .bubble.failed { background: #fdecea; }
+    .time { font-size: 11px; color: #888; margin-top: 2px; text-align: right; }
+    .composer { display: flex; padding: 10px; gap: 8px; background: #f6f6f6; }
+    .composer button { padding: 0 18px; background: #128c7e; color: white; border: none;
+                       border-radius: 6px; cursor: pointer; font-size: 15px; }
   </style>
 </head>
 <body>
-  <div class="box">
+  <!-- ===== Login / Register ===== -->
+  <div class="box" id="auth-view">
     <h1>Distributed Chat</h1>
     <div class="sub">Powered by our own message broker</div>
-
-    <!-- Sign in / register view -->
-    <div id="auth-view">
-      <div class="tabs">
-        <button class="tab active" id="tab-login" type="button">Login</button>
-        <button class="tab" id="tab-register" type="button">Register</button>
-      </div>
-      <form id="auth-form">
-        <label for="username">Username</label>
-        <input id="username" autocomplete="username" required>
-        <label for="password">Password</label>
-        <input id="password" type="password" autocomplete="current-password" required>
-        <button class="main" id="submit-btn" type="submit">Login</button>
-      </form>
-      <div class="msg" id="msg"></div>
+    <div class="tabs">
+      <button class="tab active" id="tab-login" type="button">Login</button>
+      <button class="tab" id="tab-register" type="button">Register</button>
     </div>
+    <form id="auth-form">
+      <label for="username">Username</label>
+      <input id="username" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button class="main-btn" id="submit-btn" type="submit">Login</button>
+    </form>
+    <div class="msg" id="msg"></div>
+  </div>
 
-    <!-- Home view (after login) -->
-    <div id="home-view" class="hidden">
-      <h2 id="welcome"></h2>
-      <p>Registered users:</p>
-      <ul id="user-list"></ul>
-      <button class="link" id="logout-btn" type="button">Log out</button>
+  <!-- ===== Chat ===== -->
+  <div id="chat-view" class="hidden">
+    <div class="side">
+      <div class="side-head">
+        <div class="me" id="me-name"></div>
+        <div class="status off" id="status">Connecting...</div>
+        <button id="logout-btn" type="button">Log out</button>
+      </div>
+      <div class="contacts" id="contacts"></div>
+    </div>
+    <div class="main">
+      <div class="main-head" id="chat-title">Select a contact</div>
+      <div class="messages" id="messages">
+        <div class="empty">Choose someone from the list to start chatting.</div>
+      </div>
+      <form class="composer hidden" id="composer">
+        <input id="text" placeholder="Type a message" autocomplete="off">
+        <button type="submit">Send</button>
+      </form>
     </div>
   </div>
 
   <script>
     const USERS_URL = "http://localhost:9000";
+    const GATEWAY_URL = "ws://localhost:9100/ws";
+    const GATEWAY_HTTP = "http://localhost:9100";
+
     let mode = "login";
+    let me = null;
+    let ws = null;
+    let reconnectTimer = null;
+    let usersTimer = null;
+    let loggedIn = false;
+    let activeContact = null;
+    let allUsers = [];
+    let conversations = {};   // contact -> [{from, text, ts, failed}]
+    let unread = {};          // contact -> count
+    const seen = new Set();   // message ids already displayed (removes duplicates)
+    const historyLoaded = new Set();  // contacts whose history was already fetched
 
-    const authView = document.getElementById("auth-view");
-    const homeView = document.getElementById("home-view");
-    const msgBox = document.getElementById("msg");
-    const submitBtn = document.getElementById("submit-btn");
+    const $ = (id) => document.getElementById(id);
 
-    // Token storage (wrapped in try/catch in case the browser blocks it)
     function saveToken(t) { try { localStorage.setItem("token", t); } catch (e) {} }
     function loadToken() { try { return localStorage.getItem("token"); } catch (e) { return null; } }
     function clearToken() { try { localStorage.removeItem("token"); } catch (e) {} }
 
-    function showMessage(text, type) {
-      msgBox.textContent = text;
-      msgBox.className = "msg " + type;
-    }
+    /* ---------- login / register ---------- */
+    function showMessage(text) { $("msg").textContent = text; $("msg").className = "msg error"; }
 
-    function setMode(newMode) {
-      mode = newMode;
-      document.getElementById("tab-login").classList.toggle("active", mode === "login");
-      document.getElementById("tab-register").classList.toggle("active", mode === "register");
-      submitBtn.textContent = mode === "login" ? "Login" : "Create account";
-      msgBox.className = "msg";
+    function setMode(m) {
+      mode = m;
+      $("tab-login").classList.toggle("active", m === "login");
+      $("tab-register").classList.toggle("active", m === "register");
+      $("submit-btn").textContent = m === "login" ? "Login" : "Create account";
+      $("msg").className = "msg";
     }
 
     function errorText(res, data) {
@@ -106,52 +155,203 @@
       return { res, data };
     }
 
-    async function showHome(username) {
-      authView.classList.add("hidden");
-      homeView.classList.remove("hidden");
-      document.getElementById("welcome").textContent = "Welcome, " + username;
-      const list = document.getElementById("user-list");
-      list.textContent = "";
-      try {
-        const res = await fetch(USERS_URL + "/users");
-        const data = await res.json();
-        for (const name of data.users) {
-          const li = document.createElement("li");
-          li.textContent = name;  // textContent, never innerHTML (prevents XSS)
-          list.appendChild(li);
-        }
-      } catch (e) {
-        list.textContent = "Could not load users.";
-      }
-    }
-
-    function showAuth() {
-      homeView.classList.add("hidden");
-      authView.classList.remove("hidden");
-    }
-
     async function onSubmit(event) {
       event.preventDefault();
-      const username = document.getElementById("username").value;
-      const password = document.getElementById("password").value;
-      submitBtn.disabled = true;
+      const username = $("username").value;
+      const password = $("password").value;
+      $("submit-btn").disabled = true;
       try {
         if (mode === "register") {
           const r = await post("/register", { username, password });
-          if (!r.res.ok) { showMessage(errorText(r.res, r.data), "error"); return; }
+          if (!r.res.ok) { showMessage(errorText(r.res, r.data)); return; }
         }
         const l = await post("/login", { username, password });
-        if (!l.res.ok) { showMessage(errorText(l.res, l.data), "error"); return; }
+        if (!l.res.ok) { showMessage(errorText(l.res, l.data)); return; }
         saveToken(l.data.token);
-        document.getElementById("auth-form").reset();
-        await showHome(l.data.username);
+        $("auth-form").reset();
+        showChat(l.data.username);
       } catch (e) {
-        showMessage("Cannot reach the users service. Is Docker running?", "error");
+        showMessage("Cannot reach the users service. Is Docker running?");
       } finally {
-        submitBtn.disabled = false;
+        $("submit-btn").disabled = false;
       }
     }
 
+    /* ---------- chat screen ---------- */
+    function showChat(username) {
+      me = username;
+      loggedIn = true;
+      conversations = {};
+      unread = {};
+      seen.clear();
+      historyLoaded.clear();
+      activeContact = null;
+      $("auth-view").classList.add("hidden");
+      $("chat-view").classList.remove("hidden");
+      $("me-name").textContent = me;
+      renderMessages();
+      loadUsers();
+      usersTimer = setInterval(loadUsers, 10000);
+      connect();
+    }
+
+    function logout() {
+      loggedIn = false;
+      clearTimeout(reconnectTimer);
+      clearInterval(usersTimer);
+      if (ws) ws.close();
+      clearToken();
+      $("chat-view").classList.add("hidden");
+      $("auth-view").classList.remove("hidden");
+    }
+
+    async function loadUsers() {
+      try {
+        const res = await fetch(USERS_URL + "/users");
+        const data = await res.json();
+        allUsers = data.users.filter((u) => u !== me);
+        renderContacts();
+      } catch (e) {}
+    }
+
+    function renderContacts() {
+      const box = $("contacts");
+      box.textContent = "";
+      for (const name of allUsers) {
+        const row = document.createElement("div");
+        row.className = "contact" + (name === activeContact ? " active" : "");
+        const label = document.createElement("span");
+        label.textContent = name;          // textContent: no HTML injection
+        row.appendChild(label);
+        if (unread[name]) {
+          const b = document.createElement("span");
+          b.className = "badge";
+          b.textContent = unread[name];
+          row.appendChild(b);
+        }
+        row.addEventListener("click", () => openContact(name));
+        box.appendChild(row);
+      }
+    }
+
+    async function openContact(name) {
+      activeContact = name;
+      unread[name] = 0;
+      $("chat-title").textContent = name;
+      $("composer").classList.remove("hidden");
+      renderContacts();
+      renderMessages();
+      $("text").focus();
+      await loadHistory(name);
+    }
+
+    async function loadHistory(name) {
+      if (historyLoaded.has(name)) return;
+      try {
+        const url = GATEWAY_HTTP + "/history?token=" +
+          encodeURIComponent(loadToken() || "") + "&with=" + encodeURIComponent(name);
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+        const current = conversations[name] || [];
+        const have = new Set(current.map((m) => m.id).filter(Boolean));
+        const older = data.messages
+          .filter((m) => !have.has(m.id))
+          .map((m) => ({ id: m.id, from: m.from, text: m.text, ts: m.ts }));
+        for (const m of older) seen.add(m.id);
+        conversations[name] = older.concat(current).sort((a, b) => a.ts - b.ts);
+        historyLoaded.add(name);
+        if (name === activeContact) renderMessages();
+      } catch (e) {}
+    }
+
+    function formatTime(ts) {
+      return new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function renderMessages() {
+      const box = $("messages");
+      box.textContent = "";
+      const list = activeContact ? (conversations[activeContact] || []) : [];
+      if (!activeContact || list.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = activeContact ? "No messages yet. Say hello!" : "Choose someone from the list to start chatting.";
+        box.appendChild(empty);
+        return;
+      }
+      for (const m of list) {
+        const bubble = document.createElement("div");
+        bubble.className = "bubble " + (m.from === me ? "me" : "them") + (m.failed ? " failed" : "");
+        const text = document.createElement("div");
+        text.textContent = m.text;
+        const time = document.createElement("div");
+        time.className = "time";
+        time.textContent = m.failed ? "not delivered" : formatTime(m.ts);
+        bubble.appendChild(text);
+        bubble.appendChild(time);
+        box.appendChild(bubble);
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function addMessage(contact, msg) {
+      if (!conversations[contact]) conversations[contact] = [];
+      conversations[contact].push(msg);
+      if (contact === activeContact) renderMessages();
+      renderContacts();
+    }
+
+    /* ---------- WebSocket ---------- */
+    function setStatus(online) {
+      $("status").textContent = online ? "Connected" : "Reconnecting...";
+      $("status").className = "status " + (online ? "on" : "off");
+    }
+
+    function connect() {
+      if (!loggedIn) return;
+      ws = new WebSocket(GATEWAY_URL + "?token=" + encodeURIComponent(loadToken() || ""));
+      ws.onopen = () => setStatus(true);
+      ws.onmessage = (ev) => handleIncoming(JSON.parse(ev.data));
+      ws.onclose = (ev) => {
+        setStatus(false);
+        if (!loggedIn) return;
+        if (ev.code === 4401) {          // token rejected by the gateway
+          logout();
+          showMessage("Session expired, please log in again.");
+          return;
+        }
+        reconnectTimer = setTimeout(connect, 2000);
+      };
+    }
+
+    function handleIncoming(d) {
+      if (d.type === "message") {
+        if (seen.has(d.id)) return;      // duplicate (failover, or already in history)
+        seen.add(d.id);
+        if (d.from !== activeContact) unread[d.from] = (unread[d.from] || 0) + 1;
+        addMessage(d.from, { id: d.id, from: d.from, text: d.text, ts: d.ts });
+      } else if (d.type === "sent") {
+        if (d.id) seen.add(d.id);
+        addMessage(d.to, { id: d.id, from: me, text: d.text, ts: d.ts || Date.now() / 1000, failed: !d.ok });
+      }
+    }
+    
+    function sendMessage(event) {
+      event.preventDefault();
+      const input = $("text");
+      const text = input.value.trim();
+      if (!text || !activeContact) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        addMessage(activeContact, { from: me, text, ts: Date.now() / 1000, failed: true });
+        input.value = "";
+        return;
+      }
+      ws.send(JSON.stringify({ to: activeContact, text }));
+      input.value = "";
+    }
+
+    /* ---------- startup ---------- */
     async function init() {
       const token = loadToken();
       if (!token) return;
@@ -159,21 +359,18 @@
         const res = await fetch(USERS_URL + "/verify?token=" + encodeURIComponent(token));
         if (res.ok) {
           const data = await res.json();
-          await showHome(data.username);
+          showChat(data.username);
         } else {
           clearToken();
         }
       } catch (e) {}
     }
 
-    document.getElementById("tab-login").addEventListener("click", () => setMode("login"));
-    document.getElementById("tab-register").addEventListener("click", () => setMode("register"));
-    document.getElementById("auth-form").addEventListener("submit", onSubmit);
-    document.getElementById("logout-btn").addEventListener("click", () => {
-      clearToken();
-      showAuth();
-    });
-
+    $("tab-login").addEventListener("click", () => setMode("login"));
+    $("tab-register").addEventListener("click", () => setMode("register"));
+    $("auth-form").addEventListener("submit", onSubmit);
+    $("composer").addEventListener("submit", sendMessage);
+    $("logout-btn").addEventListener("click", logout);
     init();
   </script>
 </body>
