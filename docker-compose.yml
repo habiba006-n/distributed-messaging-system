@@ -1,3 +1,4 @@
+
 services:
   broker1:
     build: .
@@ -10,12 +11,16 @@ services:
   broker2:
     build: .
     command: uvicorn main:app --host 0.0.0.0 --port 8000
+    environment:
+      - PEERS=http://broker1:8000,http://broker3:8000
     ports:
       - "8002:8000"
 
   broker3:
     build: .
     command: uvicorn main:app --host 0.0.0.0 --port 8000
+    environment:
+      - PEERS=http://broker1:8000,http://broker2:8000
     ports:
       - "8003:8000"
 
@@ -64,8 +69,6 @@ services:
       postgres:
         condition: service_healthy
 
-
-
   gateway:
     build: .
     command: uvicorn gateway:app --host 0.0.0.0 --port 9100
@@ -73,12 +76,15 @@ services:
       - USERS_URL=http://users:9000
       - BROKER_URLS=http://broker1:8000,http://broker2:8000,http://broker3:8000
       - DATABASE_URL=postgresql://chat:chatpass@postgres:5432/chatdb
+      - UPLOAD_DIR=/app/uploads
     ports:
       - "9100:9100"
+    volumes:
+      - uploaded_files:/app/uploads
     depends_on:
       - users
       - broker1
 
-
 volumes:
   pgdata:
+  uploaded_files:
