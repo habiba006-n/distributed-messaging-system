@@ -200,6 +200,24 @@
       font-weight: bold;
     }
 
+    /* ---------- contact presence ---------- */
+    .chat-presence {
+      font-size: 12px;
+      font-weight: normal;
+      margin-top: 4px;
+      color: #777;
+    }
+
+    .chat-presence.on::before {
+      content: "● ";
+      color: #25d366;
+    }
+
+    .chat-presence.off::before {
+      content: "● ";
+      color: #999;
+    }
+
     .messages {
       flex: 1;
       overflow-y: auto;
@@ -466,7 +484,10 @@
     </div>
 
     <div class="main">
-      <div class="main-head" id="chat-title">Select a contact</div>
+      <div class="main-head">
+        <div id="chat-title">Select a contact</div>
+        <div id="chat-presence" class="chat-presence hidden"></div>
+      </div>
 
       <div class="messages" id="messages">
         <div class="empty">Choose someone from the list to start chatting.</div>
@@ -559,6 +580,11 @@
 
   let selectedFile = null;
   let previewURL = null;
+
+  /* ---------- presence ---------- */
+
+  let onlineUsers = new Set();
+  let presenceReady = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -667,11 +693,15 @@
     historyLoaded.clear();
     activeContact = null;
 
+    onlineUsers.clear();
+    presenceReady = false;
+
     $("auth-view").classList.add("hidden");
     $("chat-view").classList.remove("hidden");
 
     $("me-name").textContent = me;
 
+    renderChatPresence();
     renderMessages();
     loadUsers();
 
@@ -687,6 +717,9 @@
     clearInterval(usersTimer);
 
     if (ws) ws.close();
+
+    onlineUsers.clear();
+    presenceReady = false;
 
     clearToken();
     clearSelectedFile();
@@ -741,6 +774,10 @@
     clearSelectedFile();
 
     $("chat-title").textContent = name;
+
+    // Display the selected contact's current presence.
+    renderChatPresence();
+
     $("composer").classList.remove("hidden");
 
     renderContacts();
@@ -749,6 +786,31 @@
     $("text").focus();
 
     await loadHistory(name);
+  }
+
+  /* ---------- contact presence display ---------- */
+
+  function renderChatPresence() {
+    const status = $("chat-presence");
+
+    if (!activeContact) {
+      status.className = "chat-presence hidden";
+      status.textContent = "";
+      return;
+    }
+
+    if (!presenceReady) {
+      status.className = "chat-presence";
+      status.textContent = "Checking...";
+      return;
+    }
+
+    const online = onlineUsers.has(activeContact);
+
+    status.textContent = online ? "Online" : "Offline";
+
+    status.className =
+      "chat-presence " + (online ? "on" : "off");
   }
 
   /* ---------- message history ---------- */
@@ -999,7 +1061,13 @@
       encodeURIComponent(loadToken() || "")
     );
 
-    ws.onopen = () => setStatus(true);
+    ws.onopen = () => {
+      setStatus(true);
+
+      // Wait for the server's current online-users list.
+      presenceReady = false;
+      renderChatPresence();
+    };
 
     ws.onmessage = (ev) => {
       try {
@@ -1009,8 +1077,16 @@
       }
     };
 
+    ws.onerror = () => {
+      setStatus(false);
+    };
+
     ws.onclose = (ev) => {
       setStatus(false);
+
+      // Presence information must be refreshed after reconnecting.
+      presenceReady = false;
+      renderChatPresence();
 
       if (!loggedIn) return;
 
@@ -1025,6 +1101,30 @@
   }
 
   function handleIncoming(d) {
+
+    // Initial list of users who are currently online.
+    if (d.type === "presence_snapshot") {
+      onlineUsers = new Set(d.users || []);
+      presenceReady = true;
+
+      renderChatPresence();
+      return;
+    }
+
+    // Real-time status change from another user.
+    if (d.type === "presence_update") {
+
+      if (d.online) {
+        onlineUsers.add(d.username);
+      } else {
+        onlineUsers.delete(d.username);
+      }
+
+      renderChatPresence();
+      return;
+    }
+
+    // Normal incoming message.
     if (d.type === "message") {
       if (d.id && seen.has(d.id)) return;
 
@@ -1043,6 +1143,7 @@
       });
 
     } else if (d.type === "sent") {
+
       if (d.id) seen.add(d.id);
 
       addMessage(d.to, {

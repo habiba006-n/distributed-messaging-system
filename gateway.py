@@ -66,6 +66,10 @@ client = httpx.AsyncClient(timeout=5)
 current = 0
 background = set()
 
+# Store all active WebSocket connections.
+# One username can have multiple connections (different tabs/devices).
+active_connections = {}
+
 
 # ============================================================
 # DATABASE
@@ -412,6 +416,7 @@ async def broker_fetch(queue):
 
     return None, None
 
+
 # ============================================================
 # AUTHENTICATION
 # ============================================================
@@ -427,6 +432,72 @@ async def verify(token):
         return response.json()["username"]
 
     return None
+
+
+# ============================================================
+# USER PRESENCE
+# ============================================================
+
+async def broadcast_presence(username, online):
+    """
+    Notify all connected clients when a user's status changes.
+    """
+
+    payload = {
+        "type": "presence_update",
+        "username": username,
+        "online": online
+    }
+
+    for sockets in list(active_connections.values()):
+        for connection in list(sockets):
+
+            try:
+                await connection.send_json(payload)
+
+            except Exception as e:
+                print(f"Presence notification failed: {e}")
+
+
+async def register_connection(ws, username):
+    """
+    Register a new WebSocket connection for a user.
+    """
+
+    sockets = active_connections.setdefault(username, set())
+
+    was_online = len(sockets) > 0
+
+    sockets.add(ws)
+
+    # Send the current online users to the newly connected client.
+    await ws.send_json({
+        "type": "presence_snapshot",
+        "users": list(active_connections.keys())
+    })
+
+    # Notify other clients only when this is the user's first connection.
+    if not was_online:
+        await broadcast_presence(username, True)
+
+
+async def unregister_connection(ws, username):
+    """
+    Remove a WebSocket connection.
+    A user becomes Offline only when their last connection closes.
+    """
+
+    sockets = active_connections.get(username)
+
+    if not sockets:
+        return
+
+    sockets.discard(ws)
+
+    if not sockets:
+        active_connections.pop(username, None)
+
+        await broadcast_presence(username, False)
 
 
 # ============================================================
@@ -753,7 +824,7 @@ async def pusher(ws, username):
 
 
 # ============================================================
-# WEBSOCKET CHAT
+# WEBSOCKET CHAT + PRESENCE
 # ============================================================
 
 @app.websocket("/ws")
@@ -761,25 +832,35 @@ async def chat(ws: WebSocket, token: str):
 
     await ws.accept()
 
-    try:
-        username = await verify(token)
-
-    except httpx.HTTPError:
-        await ws.close(code=1011)
-        return
-
-    if not username:
-        await ws.close(code=4401)
-        return
-
-    print(f"{username} connected")
-
-    task = asyncio.create_task(
-        pusher(ws, username)
-    )
+    username = None
+    registered = False
+    task = None
 
     try:
+        # Authenticate the connection.
+        try:
+            username = await verify(token)
 
+        except httpx.HTTPError:
+            await ws.close(code=1011)
+            return
+
+        if not username:
+            await ws.close(code=4401)
+            return
+
+        # Register this connection and send the online users list.
+        await register_connection(ws, username)
+        registered = True
+
+        print(f"{username} connected")
+
+        # Start receiving messages from the broker.
+        task = asyncio.create_task(
+            pusher(ws, username)
+        )
+
+        # Receive messages sent by this user.
         while True:
 
             data = await ws.receive_json()
@@ -833,11 +914,20 @@ async def chat(ws: WebSocket, token: str):
     except WebSocketDisconnect:
         print(f"{username} disconnected")
 
+    except Exception as e:
+        print(f"WebSocket error for {username}: {e}")
+
     finally:
-        task.cancel()
+        # Stop the broker pusher.
+        if task:
+            task.cancel()
 
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
 
+        # Remove the connection and update the user's status.
+        if registered:
+            await unregister_connection(ws, username)
+            print(f"{username} connection closed")
