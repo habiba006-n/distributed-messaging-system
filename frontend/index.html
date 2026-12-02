@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -218,12 +217,67 @@
       color: #999;
     }
 
+    /* ---------- block / unblock menu ---------- */
+    .main-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .chat-header-info { min-width: 0; }
+
+    .chat-block-status {
+      font-size: 12px;
+      font-weight: normal;
+      margin-top: 5px;
+      color: #b3261e;
+    }
+
+    .chat-menu-container { position: relative; }
+
+    .chat-menu-btn {
+      background: transparent;
+      border: none;
+      font-size: 25px;
+      cursor: pointer;
+      color: #555;
+      padding: 2px 10px;
+      border-radius: 5px;
+    }
+
+    .chat-menu-btn:hover { background: #e9e9e9; }
+
+    .chat-menu {
+      position: absolute;
+      right: 0;
+      top: 38px;
+      width: 155px;
+      background: white;
+      border-radius: 7px;
+      box-shadow: 0 3px 12px rgba(0,0,0,.18);
+      z-index: 100;
+      overflow: hidden;
+    }
+
+    .chat-menu button {
+      width: 100%;
+      border: none;
+      background: white;
+      text-align: left;
+      padding: 12px;
+      cursor: pointer;
+      color: #b3261e;
+      font-size: 14px;
+    }
+
+    .chat-menu button:hover { background: #f5f5f5; }
+
     .messages {
       flex: 1;
       overflow-y: auto;
       padding: 14px;
       display: flex;
-      flex-direction: column;
+            flex-direction: column;
       gap: 6px;
     }
 
@@ -423,7 +477,7 @@
         max-height: 100vh;
         max-width: 100vw;
         border-radius: 0;
-      }
+              }
 
       .side {
         width: 115px;
@@ -485,8 +539,19 @@
 
     <div class="main">
       <div class="main-head">
-        <div id="chat-title">Select a contact</div>
-        <div id="chat-presence" class="chat-presence hidden"></div>
+        <div class="chat-header-info">
+          <div id="chat-title">Select a contact</div>
+          <div id="chat-presence" class="chat-presence hidden"></div>
+          <div id="chat-block-status" class="chat-block-status hidden"></div>
+        </div>
+
+        <div class="chat-menu-container">
+          <button type="button" id="chat-menu-btn" class="chat-menu-btn hidden"
+            title="More options" aria-label="More options">⋮</button>
+          <div id="chat-menu" class="chat-menu hidden">
+            <button type="button" id="block-action-btn">Block User</button>
+          </div>
+        </div>
       </div>
 
       <div class="messages" id="messages">
@@ -586,6 +651,13 @@
   let onlineUsers = new Set();
   let presenceReady = false;
 
+  /* ---------- block / unblock state ---------- */
+  let blockStatus = {
+    blocked_by_me: false,
+    blocked_me: false
+  };
+  let blockStatusReady = false;
+
   const $ = (id) => document.getElementById(id);
 
   function saveToken(t) {
@@ -605,7 +677,7 @@
 
   function showMessage(text) {
     $("msg").textContent = text;
-    $("msg").className = "msg error";
+        $("msg").className = "msg error";
   }
 
   function setMode(m) {
@@ -720,6 +792,10 @@
 
     onlineUsers.clear();
     presenceReady = false;
+    activeContact = null;
+    blockStatusReady = false;
+    blockStatus = { blocked_by_me: false, blocked_me: false };
+    renderBlockUI();
 
     clearToken();
     clearSelectedFile();
@@ -767,6 +843,107 @@
     }
   }
 
+  /* ---------- block / unblock ---------- */
+
+  function isConversationBlocked() {
+    return blockStatus.blocked_by_me || blockStatus.blocked_me;
+  }
+
+  function renderBlockUI() {
+    const status = $("chat-block-status");
+    const action = $("block-action-btn");
+    const composer = $("composer");
+    const menuButton = $("chat-menu-btn");
+
+    if (!activeContact) {
+      status.classList.add("hidden");
+      menuButton.classList.add("hidden");
+      $("chat-menu").classList.add("hidden");
+      composer.classList.add("hidden");
+      return;
+    }
+
+    menuButton.classList.remove("hidden");
+
+    if (!blockStatusReady) {
+      status.classList.add("hidden");
+      action.disabled = true;
+      composer.classList.add("hidden");
+      return;
+    }
+
+    action.disabled = false;
+    status.textContent = blockStatus.blocked_by_me
+      ? "You blocked this contact."
+      : blockStatus.blocked_me ? "This contact has blocked you." : "";
+    status.classList.toggle("hidden", !isConversationBlocked());
+        action.textContent = blockStatus.blocked_by_me ? "Unblock User" : "Block User";
+    composer.classList.toggle("hidden", isConversationBlocked());
+  }
+
+  async function loadBlockStatus(name) {
+    blockStatusReady = false;
+    blockStatus = { blocked_by_me: false, blocked_me: false };
+    renderBlockUI();
+
+    try {
+      const response = await fetch(
+        GATEWAY_HTTP + "/blocks/status?token=" +
+        encodeURIComponent(loadToken() || "") + "&with=" + encodeURIComponent(name)
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not retrieve block status.");
+      if (activeContact !== name) return;
+      blockStatus = data;
+      blockStatusReady = true;
+      renderBlockUI();
+    } catch (error) {
+      console.error("Block status error:", error);
+      if (activeContact === name) {
+        blockStatusReady = false;
+        renderBlockUI();
+      }
+    }
+  }
+
+  async function blockUser() {
+    if (!activeContact) return;
+    const name = activeContact;
+    if (!confirm("Are you sure you want to block " + name + "?\n\nNeither of you will be able to exchange new messages or files.")) return;
+    try {
+      const response = await fetch(
+        GATEWAY_HTTP + "/blocks/" + encodeURIComponent(name) +
+        "?token=" + encodeURIComponent(loadToken() || ""), { method: "POST" }
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not block user.");
+      await loadBlockStatus(name);
+      $("chat-menu").classList.add("hidden");
+    } catch (error) { alert(error.message); }
+  }
+
+  async function unblockUser() {
+    if (!activeContact) return;
+    const name = activeContact;
+    if (!confirm("Are you sure you want to unblock " + name + "?")) return;
+    try {
+      const response = await fetch(
+        GATEWAY_HTTP + "/blocks/" + encodeURIComponent(name) +
+        "?token=" + encodeURIComponent(loadToken() || ""), { method: "DELETE" }
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not unblock user.");
+      await loadBlockStatus(name);
+      $("chat-menu").classList.add("hidden");
+    } catch (error) { alert(error.message); }
+  }
+
+  async function handleBlockAction() {
+    if (!activeContact || !blockStatusReady) return;
+    if (blockStatus.blocked_by_me) await unblockUser();
+    else await blockUser();
+  }
+
   async function openContact(name) {
     activeContact = name;
     unread[name] = 0;
@@ -774,11 +951,14 @@
     clearSelectedFile();
 
     $("chat-title").textContent = name;
+    $("chat-menu").classList.add("hidden");
+    blockStatusReady = false;
+    blockStatus = { blocked_by_me: false, blocked_me: false };
+    renderBlockUI();
+    loadBlockStatus(name);
 
     // Display the selected contact's current presence.
     renderChatPresence();
-
-    $("composer").classList.remove("hidden");
 
     renderContacts();
     renderMessages();
@@ -897,7 +1077,7 @@
     const url = new URL(filePath, GATEWAY_HTTP);
 
     if (url.origin !== new URL(GATEWAY_HTTP).origin) {
-      return null;
+            return null;
     }
 
     url.searchParams.set("token", loadToken() || "");
@@ -1097,10 +1277,15 @@
       }
 
       reconnectTimer = setTimeout(connect, 2000);
-    };
+          };
   }
 
   function handleIncoming(d) {
+
+    if (d.type === "blocked") {
+      alert(d.message || "Messaging is unavailable for this conversation.");
+      return;
+    }
 
     // Initial list of users who are currently online.
     if (d.type === "presence_snapshot") {
@@ -1167,6 +1352,15 @@
 
     if (!activeContact || !text) return;
 
+    if (!blockStatusReady) {
+      alert("Please wait while the conversation status loads.");
+      return;
+    }
+    if (isConversationBlocked()) {
+      alert("Messaging is unavailable for this conversation.");
+      return;
+    }
+
     // Text messages are sent independently of file attachments.
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       addMessage(activeContact, {
@@ -1209,6 +1403,11 @@
   }
 
   function selectFile() {
+    if (!blockStatusReady || isConversationBlocked()) {
+      alert("File sharing is unavailable for this conversation.");
+      return;
+    }
+
     if (!activeContact) {
       alert("Please select a contact first.");
       return;
@@ -1278,7 +1477,7 @@
       preview.appendChild(icon);
       preview.appendChild(filename);
       preview.appendChild(size);
-    }
+          }
 
     $("attachment-preview").classList.remove("hidden");
     $("file-caption").focus();
@@ -1286,6 +1485,11 @@
 
   async function uploadFile() {
     if (!selectedFile || !activeContact) return;
+    if (!blockStatusReady || isConversationBlocked()) {
+      alert("You cannot send files in this conversation.");
+      clearSelectedFile();
+      return;
+    }
 
     const file = selectedFile;
     const contact = activeContact;
@@ -1398,6 +1602,21 @@
   $("composer").addEventListener("submit", sendMessage);
 
   $("logout-btn").addEventListener("click", logout);
+
+  $("chat-menu-btn").addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (!activeContact) return;
+    $("chat-menu").classList.toggle("hidden");
+  });
+
+  $("block-action-btn").addEventListener("click", handleBlockAction);
+
+  document.addEventListener("click", (event) => {
+    const container = document.querySelector(".chat-menu-container");
+    if (container && !container.contains(event.target)) {
+      $("chat-menu").classList.add("hidden");
+    }
+  });
 
   // Open the file selector.
   $("attach-btn").addEventListener("click", selectFile);

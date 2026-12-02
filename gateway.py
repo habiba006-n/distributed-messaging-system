@@ -128,6 +128,17 @@ def init_db():
                     ON messages (sender, recipient, created_at)
                 """)
 
+                # User block relationships
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS user_blocks (
+                        blocker TEXT NOT NULL,
+                        blocked TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        PRIMARY KEY (blocker, blocked),
+                        CHECK (blocker <> blocked)
+                    )
+                """)
+
     finally:
         conn.close()
 
@@ -341,6 +352,72 @@ def db_get_attachment(file_id):
         conn.close()
 
 
+def db_block_user(blocker, blocked):
+    conn = get_db()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO user_blocks (blocker, blocked)
+                    VALUES (%s, %s)
+                    ON CONFLICT (blocker, blocked) DO NOTHING
+                """, (blocker, blocked))
+    finally:
+        conn.close()
+
+
+def db_unblock_user(blocker, blocked):
+    conn = get_db()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    DELETE FROM user_blocks
+                    WHERE blocker = %s AND blocked = %s
+                """, (blocker, blocked))
+    finally:
+        conn.close()
+
+
+def db_is_blocked(user1, user2):
+    conn = get_db()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM user_blocks
+                        WHERE (blocker = %s AND blocked = %s)
+                           OR (blocker = %s AND blocked = %s)
+                    )
+                """, (user1, user2, user2, user1))
+                return cur.fetchone()[0]
+    finally:
+        conn.close()
+
+
+def db_get_block_status(user, other):
+    conn = get_db()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT
+                        EXISTS (SELECT 1 FROM user_blocks WHERE blocker = %s AND blocked = %s),
+                        EXISTS (SELECT 1 FROM user_blocks WHERE blocker = %s AND blocked = %s)
+                """, (user, other, other, user))
+                row = cur.fetchone()
+                return {"blocked_by_me": row[0], "blocked_me": row[1]}
+    finally:
+        conn.close()
+
+
+async def is_blocked(user1, user2):
+    return await asyncio.to_thread(
+        db_is_blocked, user1.strip().lower(), user2.strip().lower()
+    )
+
+
 async def store_history(mid, sender, recipient, text, ts):
     try:
         await asyncio.to_thread(
@@ -547,6 +624,79 @@ async def history(
 
 
 # ============================================================
+# BLOCK / UNBLOCK USERS
+# ============================================================
+
+@app.get("/blocks/status")
+async def get_block_status(
+    token: str,
+    with_user: str = Query(..., alias="with")
+):
+    try:
+        username = await verify(token)
+    except httpx.HTTPError:
+        raise HTTPException(503, "Users service unavailable")
+
+    if not username:
+        raise HTTPException(401, "Invalid token")
+
+    username = username.strip().lower()
+    other = with_user.strip().lower()
+    if not other or other == username:
+        raise HTTPException(400, "Invalid user")
+
+    try:
+        return await asyncio.to_thread(db_get_block_status, username, other)
+    except psycopg2.Error as e:
+        print(f"Block status read failed: {e}")
+        raise HTTPException(503, "Block status unavailable")
+
+
+@app.post("/blocks/{other_user}")
+async def block_user(other_user: str, token: str):
+    try:
+        username = await verify(token)
+    except httpx.HTTPError:
+        raise HTTPException(503, "Users service unavailable")
+    if not username:
+        raise HTTPException(401, "Invalid token")
+
+    username = username.strip().lower()
+    other = other_user.strip().lower()
+    if not other or other == username:
+        raise HTTPException(400, "Invalid user")
+
+    try:
+        await asyncio.to_thread(db_block_user, username, other)
+    except psycopg2.Error as e:
+        print(f"Block operation failed: {e}")
+        raise HTTPException(503, "Could not block user")
+    return {"message": "User blocked successfully"}
+
+
+@app.delete("/blocks/{other_user}")
+async def unblock_user(other_user: str, token: str):
+    try:
+        username = await verify(token)
+    except httpx.HTTPError:
+        raise HTTPException(503, "Users service unavailable")
+    if not username:
+        raise HTTPException(401, "Invalid token")
+
+    username = username.strip().lower()
+    other = other_user.strip().lower()
+    if not other or other == username:
+        raise HTTPException(400, "Invalid user")
+
+    try:
+        await asyncio.to_thread(db_unblock_user, username, other)
+    except psycopg2.Error as e:
+        print(f"Unblock operation failed: {e}")
+        raise HTTPException(503, "Could not unblock user")
+    return {"message": "User unblocked successfully"}
+
+
+# ============================================================
 # FILE UPLOAD
 # ============================================================
 
@@ -578,6 +728,12 @@ async def upload_file(
 
     if recipient == username:
         raise HTTPException(400, "Cannot send a file to yourself")
+
+    if await is_blocked(username, recipient):
+        raise HTTPException(
+            403,
+            "You cannot send files because one of you has blocked the other."
+        )
 
     # Validate filename
     original_name = os.path.basename(
@@ -807,6 +963,13 @@ async def pusher(ws, username):
         try:
             payload = json.loads(msg["body"])
 
+            sender = str(payload.get("from", "")).strip().lower()
+            if sender and await is_blocked(username, sender):
+                await client.post(
+                    f"{BROKERS[idx]}/messages/{msg['id']}/ack"
+                )
+                continue
+
             payload["type"] = "message"
             payload["id"] = payload.get("id") or msg["id"]
 
@@ -869,6 +1032,22 @@ async def chat(ws: WebSocket, token: str):
             text = str(data.get("text", "")).strip()
 
             if not to or not text:
+                continue
+
+            if to == username:
+                await ws.send_json({
+                    "type": "blocked",
+                    "to": to,
+                    "message": "You cannot send a message to yourself."
+                })
+                continue
+
+            if await is_blocked(username, to):
+                await ws.send_json({
+                    "type": "blocked",
+                    "to": to,
+                    "message": "Messaging is unavailable because you have been blocked by this person."
+                })
                 continue
 
             mid = uuid.uuid4().hex
