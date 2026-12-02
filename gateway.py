@@ -1,9 +1,7 @@
-
 import asyncio
 import json
 import mimetypes
 import os
-import re
 import time
 import uuid
 
@@ -12,6 +10,7 @@ from pathlib import Path
 
 import httpx
 import psycopg2
+from psycopg2 import pool as pg_pool
 
 from fastapi import (
     FastAPI,
@@ -61,29 +60,87 @@ ALLOWED_EXTENSIONS = {
     ".txt", ".csv"
 }
 
+# Maximum number of message ids accepted in one "read" event.
+MAX_READ_IDS = 500
+
+# How often the outbox loop retries messages that were saved
+# but could not be published to the broker (seconds).
+OUTBOX_INTERVAL = 5
+
+# Only retry messages older than this, so a message that is still
+# being published by the normal path is never published twice (seconds).
+OUTBOX_MIN_AGE = 10
+
 client = httpx.AsyncClient(timeout=5)
 
 current = 0
-background = set()
 
 # Store all active WebSocket connections.
 # One username can have multiple connections (different tabs/devices).
 active_connections = {}
+
+# Database connection pool (created in init_db).
+db_pool = None
 
 
 # ============================================================
 # DATABASE
 # ============================================================
 
+class PooledConnection:
+    """
+    Thin wrapper so the existing code (`with conn:` / `conn.close()`)
+    keeps working while connections are reused from a pool.
+    close() returns the connection to the pool instead of closing it.
+    """
+
+    def __init__(self, connection_pool, conn):
+        self._pool = connection_pool
+        self._conn = conn
+
+    def __enter__(self):
+        return self._conn.__enter__()
+
+    def __exit__(self, exc_type, exc, tb):
+        return self._conn.__exit__(exc_type, exc, tb)
+
+    def cursor(self, *args, **kwargs):
+        return self._conn.cursor(*args, **kwargs)
+
+    def close(self):
+        if self._conn is None:
+            return
+
+        conn, self._conn = self._conn, None
+
+        try:
+            self._pool.putconn(conn, close=bool(conn.closed))
+        except Exception as e:
+            print(f"Could not return connection to the pool: {e}")
+
+
 def get_db():
-    return psycopg2.connect(
-        DATABASE_URL,
-        connect_timeout=5
-    )
+    if db_pool is None:
+        return psycopg2.connect(
+            DATABASE_URL,
+            connect_timeout=5
+        )
+
+    return PooledConnection(db_pool, db_pool.getconn())
 
 
 def init_db():
+    global db_pool
+
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+    if db_pool is None:
+        db_pool = pg_pool.ThreadedConnectionPool(
+            1,
+            30,
+            DATABASE_URL,
+            connect_timeout=5
+        )
 
     conn = get_db()
 
@@ -123,9 +180,76 @@ def init_db():
                     REFERENCES attachments(id)
                 """)
 
+                # Message delivery status.
+                # The column may already exist with older / unexpected values,
+                # so it is created nullable first and cleaned up before the
+                # NOT NULL and CHECK rules are applied.
+                cur.execute("""
+                    ALTER TABLE messages
+                    ADD COLUMN IF NOT EXISTS status TEXT
+                """)
+
+                # 1) Normalise known variants (case / spaces / synonyms).
+                cur.execute("""
+                    UPDATE messages
+                    SET status = CASE UPPER(TRIM(status))
+                        WHEN 'SENT'       THEN 'SENT'
+                        WHEN 'DELIVERED'  THEN 'DELIVERED'
+                        WHEN 'RECEIVED'   THEN 'DELIVERED'
+                        WHEN 'READ'       THEN 'READ'
+                        WHEN 'SEEN'       THEN 'READ'
+                        ELSE 'SENT'
+                    END
+                    WHERE status IS NULL
+                       OR status NOT IN ('SENT', 'DELIVERED', 'READ')
+                """)
+
+                # 2) Now it is safe to enforce the rules.
+                cur.execute("""
+                    ALTER TABLE messages
+                    ALTER COLUMN status SET DEFAULT 'SENT'
+                """)
+
+                cur.execute("""
+                    ALTER TABLE messages
+                    ALTER COLUMN status SET NOT NULL
+                """)
+
+                # Only allow the three valid statuses.
+                cur.execute("""
+                    DO $$
+                    BEGIN
+                        IF NOT EXISTS (
+                            SELECT 1 FROM pg_constraint
+                            WHERE conname = 'messages_status_check'
+                        ) THEN
+                            ALTER TABLE messages
+                            ADD CONSTRAINT messages_status_check
+                            CHECK (status IN ('SENT', 'DELIVERED', 'READ'));
+                        END IF;
+                    END
+                    $$;
+                """)
+
+                # Tracks whether the message was handed to the broker.
+                # Existing rows default to TRUE so old history is never
+                # re-published; new rows are inserted with FALSE and
+                # switched to TRUE after a successful broker publish.
+                cur.execute("""
+                    ALTER TABLE messages
+                    ADD COLUMN IF NOT EXISTS published BOOLEAN
+                    NOT NULL DEFAULT TRUE
+                """)
+
                 cur.execute("""
                     CREATE INDEX IF NOT EXISTS messages_pair_idx
                     ON messages (sender, recipient, created_at)
+                """)
+
+                cur.execute("""
+                    CREATE INDEX IF NOT EXISTS messages_unpublished_idx
+                    ON messages (created_at)
+                    WHERE published = FALSE
                 """)
 
                 # User block relationships
@@ -145,11 +269,30 @@ def init_db():
 
 @asynccontextmanager
 async def lifespan(app):
+    global db_pool
+
     await asyncio.to_thread(init_db)
+
+    outbox_task = asyncio.create_task(outbox_loop())
 
     yield
 
+    outbox_task.cancel()
+
+    try:
+        await outbox_task
+    except (asyncio.CancelledError, Exception):
+        pass
+
     await client.aclose()
+
+    if db_pool is not None:
+        try:
+            db_pool.closeall()
+        except Exception:
+            pass
+
+        db_pool = None
 
 
 app = FastAPI(
@@ -178,8 +321,24 @@ def db_store(mid, sender, recipient, text, ts):
                 cur.execute(
                     """
                     INSERT INTO messages
-                    (id, sender, recipient, text, created_at)
-                    VALUES (%s, %s, %s, %s, to_timestamp(%s))
+                    (
+                        id,
+                        sender,
+                        recipient,
+                        text,
+                        created_at,
+                        status,
+                        published
+                    )
+                    VALUES (
+                        %s,
+                        %s,
+                        %s,
+                        %s,
+                        to_timestamp(%s),
+                        'SENT',
+                        FALSE
+                    )
                     ON CONFLICT (id) DO NOTHING
                     """,
                     (mid, sender, recipient, text, ts)
@@ -206,7 +365,8 @@ def db_history(user, other, limit):
                         a.id,
                         a.original_name,
                         a.content_type,
-                        a.size
+                        a.size,
+                        m.status
 
                     FROM messages m
 
@@ -252,7 +412,8 @@ def db_history(user, other, limit):
             "from": r[1],
             "text": r[2],
             "ts": float(r[3]),
-            "attachment": attachment
+            "attachment": attachment,
+            "status": r[8] or "SENT"
         })
 
     return result
@@ -306,9 +467,20 @@ def db_store_attachment_message(
                         recipient,
                         text,
                         created_at,
-                        attachment_id
+                        attachment_id,
+                        status,
+                        published
                     )
-                    VALUES (%s, %s, %s, %s, to_timestamp(%s), %s)
+                    VALUES (
+                        %s,
+                        %s,
+                        %s,
+                        %s,
+                        to_timestamp(%s),
+                        %s,
+                        'SENT',
+                        FALSE
+                    )
                     """,
                     (
                         mid,
@@ -319,6 +491,165 @@ def db_store_attachment_message(
                         attachment["id"]
                     )
                 )
+
+    finally:
+        conn.close()
+
+
+# ------------------------------------------------------------
+# Outbox helpers (messages saved but not yet given to a broker)
+# ------------------------------------------------------------
+
+def db_mark_published(mid):
+    conn = get_db()
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE messages SET published = TRUE WHERE id = %s",
+                    (mid,)
+                )
+
+    finally:
+        conn.close()
+
+
+def db_get_unpublished(min_age_seconds, limit):
+    conn = get_db()
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        m.id,
+                        m.sender,
+                        m.recipient,
+                        m.text,
+                        EXTRACT(EPOCH FROM m.created_at),
+                        a.id,
+                        a.original_name,
+                        a.content_type,
+                        a.size
+
+                    FROM messages m
+
+                    LEFT JOIN attachments a
+                    ON m.attachment_id = a.id
+
+                    WHERE m.published = FALSE
+                      AND m.created_at < NOW() - (%s * INTERVAL '1 second')
+
+                    ORDER BY m.created_at ASC
+
+                    LIMIT %s
+                    """,
+                    (min_age_seconds, limit)
+                )
+
+                return cur.fetchall()
+
+    finally:
+        conn.close()
+
+
+# ------------------------------------------------------------
+# Message status helpers
+# ------------------------------------------------------------
+
+# Get the sender and recipient of a message.
+# This is used to authenticate delivery acknowledgements.
+def db_get_message_route(mid):
+    conn = get_db()
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT sender, recipient, status
+                    FROM messages
+                    WHERE id = %s
+                    """,
+                    (mid,)
+                )
+
+                return cur.fetchone()
+
+    finally:
+        conn.close()
+
+
+def db_mark_delivered(mid, recipient):
+    """
+    SENT -> DELIVERED, only if `recipient` is the real recipient.
+    Returns the sender's name, or None if nothing changed
+    (unknown message, wrong recipient, or already DELIVERED/READ).
+    """
+
+    conn = get_db()
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE messages
+                    SET status = 'DELIVERED'
+                    WHERE id = %s
+                      AND recipient = %s
+                      AND status = 'SENT'
+                    RETURNING sender
+                    """,
+                    (mid, recipient)
+                )
+
+                row = cur.fetchone()
+
+                return row[0] if row else None
+
+    finally:
+        conn.close()
+
+
+def db_mark_read(reader, other, ids):
+    """
+    Mark only the given message ids as READ.
+
+    Only messages that:
+      - were sent by `other`
+      - were addressed to `reader` (the authenticated user)
+      - are not READ yet
+    are changed, so a client can never mark a message as read unless
+    it names it explicitly, and never for somebody else's messages.
+
+    Returns the list of ids that really changed.
+    """
+
+    if not ids:
+        return []
+
+    conn = get_db()
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE messages
+                    SET status = 'READ'
+                    WHERE id = ANY(%s)
+                      AND recipient = %s
+                      AND sender = %s
+                      AND status <> 'READ'
+                    RETURNING id
+                    """,
+                    (list(ids), reader, other)
+                )
+
+                return [r[0] for r in cur.fetchall()]
 
     finally:
         conn.close()
@@ -352,8 +683,13 @@ def db_get_attachment(file_id):
         conn.close()
 
 
+# ============================================================
+# DATABASE BLOCK OPERATIONS
+# ============================================================
+
 def db_block_user(blocker, blocked):
     conn = get_db()
+
     try:
         with conn:
             with conn.cursor() as cur:
@@ -362,12 +698,14 @@ def db_block_user(blocker, blocked):
                     VALUES (%s, %s)
                     ON CONFLICT (blocker, blocked) DO NOTHING
                 """, (blocker, blocked))
+
     finally:
         conn.close()
 
 
 def db_unblock_user(blocker, blocked):
     conn = get_db()
+
     try:
         with conn:
             with conn.cursor() as cur:
@@ -375,12 +713,14 @@ def db_unblock_user(blocker, blocked):
                     DELETE FROM user_blocks
                     WHERE blocker = %s AND blocked = %s
                 """, (blocker, blocked))
+
     finally:
         conn.close()
 
 
 def db_is_blocked(user1, user2):
     conn = get_db()
+
     try:
         with conn:
             with conn.cursor() as cur:
@@ -391,46 +731,168 @@ def db_is_blocked(user1, user2):
                            OR (blocker = %s AND blocked = %s)
                     )
                 """, (user1, user2, user2, user1))
+
                 return cur.fetchone()[0]
+
     finally:
         conn.close()
 
 
 def db_get_block_status(user, other):
     conn = get_db()
+
     try:
         with conn:
             with conn.cursor() as cur:
                 cur.execute("""
                     SELECT
-                        EXISTS (SELECT 1 FROM user_blocks WHERE blocker = %s AND blocked = %s),
-                        EXISTS (SELECT 1 FROM user_blocks WHERE blocker = %s AND blocked = %s)
+                        EXISTS (
+                            SELECT 1
+                            FROM user_blocks
+                            WHERE blocker = %s AND blocked = %s
+                        ),
+                        EXISTS (
+                            SELECT 1
+                            FROM user_blocks
+                            WHERE blocker = %s AND blocked = %s
+                        )
                 """, (user, other, other, user))
+
                 row = cur.fetchone()
-                return {"blocked_by_me": row[0], "blocked_me": row[1]}
+
+                return {
+                    "blocked_by_me": row[0],
+                    "blocked_me": row[1]
+                }
+
     finally:
         conn.close()
 
 
 async def is_blocked(user1, user2):
     return await asyncio.to_thread(
-        db_is_blocked, user1.strip().lower(), user2.strip().lower()
+        db_is_blocked,
+        user1.strip().lower(),
+        user2.strip().lower()
     )
 
 
-async def store_history(mid, sender, recipient, text, ts):
+# ============================================================
+# MESSAGE STATUS NOTIFICATIONS
+# ============================================================
+
+async def notify_user(username, payload):
+    """
+    Notify all active connections belonging to a user.
+    """
+
+    sockets = active_connections.get(username, set())
+
+    for connection in list(sockets):
+        try:
+            await connection.send_json(payload)
+
+        except Exception as e:
+            print(f"Notification to {username} failed: {e}")
+
+
+async def process_delivery_ack(username, message_id):
+    """
+    The receiver's application confirms that it received a message.
+    Only the real recipient can do this, and never inside a
+    blocked conversation.
+    """
+
+    if not message_id:
+        return
+
     try:
-        await asyncio.to_thread(
-            db_store,
-            mid,
-            sender,
-            recipient,
-            text,
-            ts
+        route = await asyncio.to_thread(
+            db_get_message_route,
+            message_id
         )
 
+        if not route:
+            return
+
+        sender, recipient, _status = route
+
+        # The connected user must be the actual recipient.
+        if recipient != username:
+            return
+
+        if await is_blocked(username, sender):
+            return
+
+        changed_sender = await asyncio.to_thread(
+            db_mark_delivered,
+            message_id,
+            username
+        )
+
+        # Nothing changed (duplicate ack, already DELIVERED/READ).
+        if not changed_sender:
+            return
+
+        await notify_user(changed_sender, {
+            "type": "message_status",
+            "ids": [message_id],
+            "status": "DELIVERED",
+            "by": username
+        })
+
     except psycopg2.Error as e:
-        print(f"History store failed: {e}")
+        print(f"Delivery acknowledgement database error: {e}")
+
+
+async def process_read(username, other, ids):
+    """
+    The receiver's application confirms that the user has seen the
+    listed messages from `other` (conversation open and tab visible).
+    """
+
+    other = str(other or "").strip().lower()
+
+    if not other or other == username:
+        return
+
+    if not isinstance(ids, list) or not ids:
+        return
+
+    clean_ids = []
+
+    for value in ids[:MAX_READ_IDS]:
+        value = str(value).strip()
+
+        if value:
+            clean_ids.append(value)
+
+    if not clean_ids:
+        return
+
+    try:
+        if await is_blocked(username, other):
+            return
+
+        changed = await asyncio.to_thread(
+            db_mark_read,
+            username,
+            other,
+            clean_ids
+        )
+
+        if not changed:
+            return
+
+        await notify_user(other, {
+            "type": "message_status",
+            "ids": changed,
+            "status": "READ",
+            "by": username
+        })
+
+    except psycopg2.Error as e:
+        print(f"Read acknowledgement database error: {e}")
 
 
 # ============================================================
@@ -485,6 +947,7 @@ async def broker_fetch(queue):
             response.raise_for_status()
 
             current = idx
+
             return idx, response.json()
 
         except httpx.HTTPError:
@@ -492,6 +955,81 @@ async def broker_fetch(queue):
             continue
 
     return None, None
+
+
+async def publish_and_mark(mid, recipient, body):
+    """
+    Publish an already-saved message to the broker and remember that
+    it was published, so the outbox loop does not retry it.
+    """
+
+    ok = await broker_publish(f"inbox-{recipient}", body)
+
+    if ok:
+        try:
+            await asyncio.to_thread(db_mark_published, mid)
+
+        except psycopg2.Error as e:
+            print(f"Could not mark message {mid} as published: {e}")
+
+    return ok
+
+
+async def outbox_loop():
+    """
+    Retries messages that were saved in the database but could not be
+    handed to a broker (for example during a broker outage).
+    """
+
+    while True:
+        await asyncio.sleep(OUTBOX_INTERVAL)
+
+        try:
+            rows = await asyncio.to_thread(
+                db_get_unpublished,
+                OUTBOX_MIN_AGE,
+                50
+            )
+
+            for r in rows:
+                (
+                    mid, sender, recipient, text, ts,
+                    att_id, att_name, att_type, att_size
+                ) = r
+
+                payload = {
+                    "id": mid,
+                    "from": sender,
+                    "to": recipient,
+                    "text": text,
+                    "ts": float(ts),
+                    "status": "SENT"
+                }
+
+                if att_id:
+                    payload["attachment"] = {
+                        "id": att_id,
+                        "filename": att_name,
+                        "content_type": att_type,
+                        "size": att_size,
+                        "url": f"/files/{att_id}"
+                    }
+
+                ok = await publish_and_mark(
+                    mid,
+                    recipient,
+                    json.dumps(payload)
+                )
+
+                if not ok:
+                    # Brokers are still down, try again later.
+                    break
+
+        except asyncio.CancelledError:
+            raise
+
+        except Exception as e:
+            print(f"Outbox loop error: {e}")
 
 
 # ============================================================
@@ -506,7 +1044,8 @@ async def verify(token):
     )
 
     if response.status_code == 200:
-        return response.json()["username"]
+        # Usernames are always handled in lowercase, everywhere.
+        return response.json()["username"].strip().lower()
 
     return None
 
@@ -634,19 +1173,25 @@ async def get_block_status(
 ):
     try:
         username = await verify(token)
+
     except httpx.HTTPError:
         raise HTTPException(503, "Users service unavailable")
 
     if not username:
         raise HTTPException(401, "Invalid token")
 
-    username = username.strip().lower()
     other = with_user.strip().lower()
+
     if not other or other == username:
         raise HTTPException(400, "Invalid user")
 
     try:
-        return await asyncio.to_thread(db_get_block_status, username, other)
+        return await asyncio.to_thread(
+            db_get_block_status,
+            username,
+            other
+        )
+
     except psycopg2.Error as e:
         print(f"Block status read failed: {e}")
         raise HTTPException(503, "Block status unavailable")
@@ -656,21 +1201,35 @@ async def get_block_status(
 async def block_user(other_user: str, token: str):
     try:
         username = await verify(token)
+
     except httpx.HTTPError:
         raise HTTPException(503, "Users service unavailable")
+
     if not username:
         raise HTTPException(401, "Invalid token")
 
-    username = username.strip().lower()
     other = other_user.strip().lower()
+
     if not other or other == username:
         raise HTTPException(400, "Invalid user")
 
     try:
-        await asyncio.to_thread(db_block_user, username, other)
+        await asyncio.to_thread(
+            db_block_user,
+            username,
+            other
+        )
+
     except psycopg2.Error as e:
         print(f"Block operation failed: {e}")
         raise HTTPException(503, "Could not block user")
+
+    # Let the other user's open chat refresh its block state.
+    await notify_user(other, {
+        "type": "block_update",
+        "by": username
+    })
+
     return {"message": "User blocked successfully"}
 
 
@@ -678,21 +1237,35 @@ async def block_user(other_user: str, token: str):
 async def unblock_user(other_user: str, token: str):
     try:
         username = await verify(token)
+
     except httpx.HTTPError:
         raise HTTPException(503, "Users service unavailable")
+
     if not username:
         raise HTTPException(401, "Invalid token")
 
-    username = username.strip().lower()
     other = other_user.strip().lower()
+
     if not other or other == username:
         raise HTTPException(400, "Invalid user")
 
     try:
-        await asyncio.to_thread(db_unblock_user, username, other)
+        await asyncio.to_thread(
+            db_unblock_user,
+            username,
+            other
+        )
+
     except psycopg2.Error as e:
         print(f"Unblock operation failed: {e}")
         raise HTTPException(503, "Could not unblock user")
+
+    # Let the other user's open chat refresh its block state.
+    await notify_user(other, {
+        "type": "block_update",
+        "by": username
+    })
+
     return {"message": "User unblocked successfully"}
 
 
@@ -829,6 +1402,7 @@ async def upload_file(
 
         try:
             await asyncio.to_thread(file_path.unlink)
+
         except OSError:
             pass
 
@@ -844,6 +1418,7 @@ async def upload_file(
         "to": recipient,
         "text": caption.strip(),
         "ts": ts,
+        "status": "SENT",
         "attachment": {
             "id": file_id,
             "filename": original_name,
@@ -853,20 +1428,29 @@ async def upload_file(
         }
     }
 
-    delivered = await broker_publish(
-        f"inbox-{recipient}",
+    broker_delivered = await publish_and_mark(
+        message_id,
+        recipient,
         json.dumps(payload)
     )
 
+    if not broker_delivered:
+        print(
+            f"Attachment {message_id} was saved, "
+            "but could not be published to the broker. "
+            "The outbox loop will retry."
+        )
+
     return {
         "ok": True,
-        "delivered": delivered,
+        "delivered": broker_delivered,
         "message": {
             "id": message_id,
             "from": username,
             "to": recipient,
             "text": caption.strip(),
             "ts": ts,
+            "status": "SENT",
             "attachment": payload["attachment"]
         },
         "attachment": payload["attachment"]
@@ -954,36 +1538,63 @@ async def pusher(ws, username):
 
     while True:
 
-        idx, msg = await broker_fetch(queue)
-
-        if msg is None:
-            await asyncio.sleep(0.5)
-            continue
-
         try:
-            payload = json.loads(msg["body"])
+            idx, msg = await broker_fetch(queue)
+
+            if msg is None:
+                await asyncio.sleep(0.5)
+                continue
+
+            ack_url = f"{BROKERS[idx]}/messages/{msg['id']}/ack"
+
+            # A malformed queue item can never be processed.
+            # Acknowledge it so the broker does not redeliver it forever.
+            try:
+                payload = json.loads(msg["body"])
+
+            except (ValueError, TypeError, KeyError):
+                print(f"Dropping malformed queue item {msg.get('id')}")
+                await client.post(ack_url)
+                continue
+
+            if not isinstance(payload, dict):
+                print(f"Dropping invalid queue item {msg.get('id')}")
+                await client.post(ack_url)
+                continue
 
             sender = str(payload.get("from", "")).strip().lower()
+
+            # Messages from a blocked conversation are discarded.
             if sender and await is_blocked(username, sender):
-                await client.post(
-                    f"{BROKERS[idx]}/messages/{msg['id']}/ack"
-                )
+                await client.post(ack_url)
                 continue
 
             payload["type"] = "message"
             payload["id"] = payload.get("id") or msg["id"]
+            payload["status"] = "SENT"
 
-            await ws.send_json(payload)
+            try:
+                await ws.send_json(payload)
 
-            await client.post(
-                f"{BROKERS[idx]}/messages/{msg['id']}/ack"
-            )
+            except Exception as e:
+                # The socket is gone. Leave the item in the broker
+                # (not acknowledged) so it can be delivered later.
+                print(f"WebSocket send failed for {username}: {e}")
+                return
 
-        except WebSocketDisconnect:
+            # This acknowledges the broker queue item only.
+            # It does NOT mean the receiver has received or read the
+            # message: that is confirmed by the receiver's own app.
+            await client.post(ack_url)
+
+        except asyncio.CancelledError:
             raise
 
-        except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
-            print(f"Message forwarding failed: {e}")
+        except Exception as e:
+            # Never let one bad item or a database hiccup kill the
+            # pusher while the WebSocket is still open.
+            print(f"Message forwarding failed for {username}: {e}")
+            await asyncio.sleep(0.5)
 
 
 # ============================================================
@@ -1028,6 +1639,40 @@ async def chat(ws: WebSocket, token: str):
 
             data = await ws.receive_json()
 
+            if not isinstance(data, dict):
+                continue
+
+            kind = data.get("type")
+
+            # ------------------------------------------------
+            # DELIVERY ACKNOWLEDGEMENT (one message)
+            # ------------------------------------------------
+
+            if kind == "delivery_ack":
+                await process_delivery_ack(
+                    username,
+                    str(data.get("id", "")).strip()
+                )
+
+                continue
+
+            # ------------------------------------------------
+            # READ ACKNOWLEDGEMENT (batch for one conversation)
+            # ------------------------------------------------
+
+            if kind == "read":
+                await process_read(
+                    username,
+                    data.get("with", ""),
+                    data.get("ids", [])
+                )
+
+                continue
+
+            # ------------------------------------------------
+            # NORMAL TEXT MESSAGE
+            # ------------------------------------------------
+
             to = str(data.get("to", "")).strip().lower()
             text = str(data.get("text", "")).strip()
 
@@ -1046,7 +1691,7 @@ async def chat(ws: WebSocket, token: str):
                 await ws.send_json({
                     "type": "blocked",
                     "to": to,
-                    "message": "Messaging is unavailable because you have been blocked by this person."
+                    "message": "Messaging is unavailable because one of you has blocked the other."
                 })
                 continue
 
@@ -1058,36 +1703,61 @@ async def chat(ws: WebSocket, token: str):
                 "from": username,
                 "to": to,
                 "text": text,
-                "ts": ts
+                "ts": ts,
+                "status": "SENT"
             })
 
-            ok = await broker_publish(
-                f"inbox-{to}",
+            # Save the message before confirming it to the sender.
+            try:
+                await asyncio.to_thread(
+                    db_store,
+                    mid,
+                    username,
+                    to,
+                    text,
+                    ts
+                )
+
+            except psycopg2.Error as e:
+                print(f"Message database error: {e}")
+
+                await ws.send_json({
+                    "type": "sent",
+                    "ok": False,
+                    "to": to,
+                    "text": text,
+                    "id": mid,
+                    "ts": ts
+                })
+
+                continue
+
+            # Publish the already-persisted message.
+            # If the brokers are down, the outbox loop retries later.
+            broker_published = await publish_and_mark(
+                mid,
+                to,
                 body
             )
 
-            if ok:
-
-                t = asyncio.create_task(
-                    store_history(
-                        mid,
-                        username,
-                        to,
-                        text,
-                        ts
-                    )
+            if not broker_published:
+                print(
+                    f"Message {mid} was saved, "
+                    "but could not be published to the broker. "
+                    "The outbox loop will retry."
                 )
 
-                background.add(t)
-                t.add_done_callback(background.discard)
-
+            # The message is saved in the database (status SENT).
+            # The receiver's own acknowledgement will update its status.
             await ws.send_json({
                 "type": "sent",
-                "ok": ok,
+                "ok": True,
+                "queued": broker_published,
                 "to": to,
                 "text": text,
                 "id": mid,
-                "ts": ts
+                "ts": ts,
+                "status": "SENT"
             })
 
     except WebSocketDisconnect:
@@ -1103,6 +1773,7 @@ async def chat(ws: WebSocket, token: str):
 
             try:
                 await task
+
             except (asyncio.CancelledError, Exception):
                 pass
 

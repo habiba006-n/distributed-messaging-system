@@ -277,7 +277,7 @@
       overflow-y: auto;
       padding: 14px;
       display: flex;
-            flex-direction: column;
+      flex-direction: column;
       gap: 6px;
     }
 
@@ -305,6 +305,25 @@
       color: #888;
       margin-top: 2px;
       text-align: right;
+    }
+
+    /* ---------- message status checkmarks ---------- */
+    .message-status {
+      display: inline-block;
+      margin-left: 5px;
+      font-size: 13px;
+      font-weight: bold;
+      letter-spacing: -3px;
+      vertical-align: middle;
+    }
+
+    .message-status.sent,
+    .message-status.delivered {
+      color: #8696a0;
+    }
+
+    .message-status.read {
+      color: #34b7f1;
     }
 
     .composer {
@@ -477,7 +496,7 @@
         max-height: 100vh;
         max-width: 100vw;
         border-radius: 0;
-              }
+      }
 
       .side {
         width: 115px;
@@ -620,11 +639,17 @@
 
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
+  // Maximum number of ids sent in one "read" event.
+  const MAX_READ_IDS = 500;
+
   const ALLOWED_EXTENSIONS = [
     "png", "jpg", "jpeg", "gif", "webp",
     "pdf", "doc", "docx", "xls", "xlsx",
     "ppt", "pptx", "txt", "csv"
   ];
+
+  // Status order: a message status can only move forward.
+  const STATUS_RANK = { SENT: 1, DELIVERED: 2, READ: 3 };
 
   let mode = "login";
   let me = null;
@@ -640,6 +665,11 @@
 
   const seen = new Set();
   const historyLoaded = new Set();
+  const historyLoading = new Set();
+
+  // Keep status updates that arrive before the sender's message
+  // has been added to the local conversation.
+  const pendingStatuses = new Map();
 
   /* ---------- selected attachment ---------- */
 
@@ -652,32 +682,40 @@
   let presenceReady = false;
 
   /* ---------- block / unblock state ---------- */
+
   let blockStatus = {
     blocked_by_me: false,
     blocked_me: false
   };
+
   let blockStatusReady = false;
+  let blockRequestId = 0;
+  let blockRetryTimer = null;
 
   const $ = (id) => document.getElementById(id);
 
+  // The token is stored per browser tab (sessionStorage), NOT shared
+  // between tabs. With localStorage, logging in as a second user in
+  // another tab overwrote the first tab's token, so the first tab
+  // started acting as the wrong user (e.g. "Invalid user" on block).
   function saveToken(t) {
-    try { localStorage.setItem("token", t); } catch (e) {}
+    try { sessionStorage.setItem("token", t); } catch (e) {}
   }
 
   function loadToken() {
-    try { return localStorage.getItem("token"); }
+    try { return sessionStorage.getItem("token"); }
     catch (e) { return null; }
   }
 
   function clearToken() {
-    try { localStorage.removeItem("token"); } catch (e) {}
+    try { sessionStorage.removeItem("token"); } catch (e) {}
   }
 
   /* ---------- login / register ---------- */
 
   function showMessage(text) {
     $("msg").textContent = text;
-        $("msg").className = "msg error";
+    $("msg").className = "msg error";
   }
 
   function setMode(m) {
@@ -756,27 +794,37 @@
   /* ---------- chat screen ---------- */
 
   function showChat(username) {
-    me = username;
+    // Normalised like the server does.
+    me = String(username).trim().toLowerCase();
     loggedIn = true;
 
     conversations = {};
     unread = {};
     seen.clear();
     historyLoaded.clear();
+    historyLoading.clear();
+    pendingStatuses.clear();
     activeContact = null;
 
     onlineUsers.clear();
     presenceReady = false;
 
+    clearTimeout(blockRetryTimer);
+    blockStatusReady = false;
+    blockStatus = { blocked_by_me: false, blocked_me: false };
+
     $("auth-view").classList.add("hidden");
     $("chat-view").classList.remove("hidden");
 
     $("me-name").textContent = me;
+    $("chat-title").textContent = "Select a contact";
 
     renderChatPresence();
+    renderBlockUI();
     renderMessages();
     loadUsers();
 
+    clearInterval(usersTimer);
     usersTimer = setInterval(loadUsers, 10000);
 
     connect();
@@ -786,6 +834,7 @@
     loggedIn = false;
 
     clearTimeout(reconnectTimer);
+    clearTimeout(blockRetryTimer);
     clearInterval(usersTimer);
 
     if (ws) ws.close();
@@ -795,6 +844,12 @@
     activeContact = null;
     blockStatusReady = false;
     blockStatus = { blocked_by_me: false, blocked_me: false };
+
+    pendingStatuses.clear();
+    historyLoading.clear();
+
+    $("chat-title").textContent = "Select a contact";
+    renderChatPresence();
     renderBlockUI();
 
     clearToken();
@@ -809,7 +864,9 @@
       const res = await fetch(USERS_URL + "/users");
       const data = await res.json();
 
-      allUsers = data.users.filter((u) => u !== me);
+      allUsers = data.users.filter(
+        (u) => String(u).trim().toLowerCase() !== me
+      );
 
       renderContacts();
     } catch (e) {}
@@ -873,75 +930,151 @@
     }
 
     action.disabled = false;
+
     status.textContent = blockStatus.blocked_by_me
       ? "You blocked this contact."
       : blockStatus.blocked_me ? "This contact has blocked you." : "";
+
     status.classList.toggle("hidden", !isConversationBlocked());
-        action.textContent = blockStatus.blocked_by_me ? "Unblock User" : "Block User";
+
+    action.textContent = blockStatus.blocked_by_me
+      ? "Unblock User"
+      : "Block User";
+
     composer.classList.toggle("hidden", isConversationBlocked());
   }
 
-  async function loadBlockStatus(name) {
-    blockStatusReady = false;
-    blockStatus = { blocked_by_me: false, blocked_me: false };
-    renderBlockUI();
+  // silent = true refreshes the state without hiding the composer first.
+  async function loadBlockStatus(name, silent) {
+    // Never touch the state of a conversation that is no longer open.
+    if (name !== activeContact) return;
+
+    const requestId = ++blockRequestId;
+
+    clearTimeout(blockRetryTimer);
+
+    if (!silent) {
+      blockStatusReady = false;
+      blockStatus = { blocked_by_me: false, blocked_me: false };
+      renderBlockUI();
+    }
 
     try {
       const response = await fetch(
         GATEWAY_HTTP + "/blocks/status?token=" +
-        encodeURIComponent(loadToken() || "") + "&with=" + encodeURIComponent(name)
+        encodeURIComponent(loadToken() || "") +
+        "&with=" + encodeURIComponent(name)
       );
+
       const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Could not retrieve block status.");
-      if (activeContact !== name) return;
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || "Could not retrieve block status."
+        );
+      }
+
+      // Ignore stale responses.
+      if (requestId !== blockRequestId || activeContact !== name) return;
+
       blockStatus = data;
       blockStatusReady = true;
+
       renderBlockUI();
+
+      if (!silent && !isConversationBlocked()) {
+        $("text").focus();
+      }
+
     } catch (error) {
       console.error("Block status error:", error);
-      if (activeContact === name) {
-        blockStatusReady = false;
-        renderBlockUI();
+
+      if (requestId === blockRequestId && activeContact === name) {
+        if (!silent) {
+          blockStatusReady = false;
+          renderBlockUI();
+        }
+
+        // Try again shortly instead of leaving the composer hidden.
+        blockRetryTimer = setTimeout(
+          () => loadBlockStatus(name, silent),
+          3000
+        );
       }
     }
   }
 
   async function blockUser() {
     if (!activeContact) return;
+
     const name = activeContact;
-    if (!confirm("Are you sure you want to block " + name + "?\n\nNeither of you will be able to exchange new messages or files.")) return;
+
+    if (!confirm(
+      "Are you sure you want to block " + name +
+      "?\n\nNeither of you will be able to exchange new messages or files."
+    )) return;
+
     try {
       const response = await fetch(
         GATEWAY_HTTP + "/blocks/" + encodeURIComponent(name) +
-        "?token=" + encodeURIComponent(loadToken() || ""), { method: "POST" }
+        "?token=" + encodeURIComponent(loadToken() || ""),
+        { method: "POST" }
       );
+
       const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Could not block user.");
-      await loadBlockStatus(name);
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not block user.");
+      }
+
+      await loadBlockStatus(name, true);
+
       $("chat-menu").classList.add("hidden");
-    } catch (error) { alert(error.message); }
+
+    } catch (error) {
+      alert(error.message);
+    }
   }
 
   async function unblockUser() {
     if (!activeContact) return;
+
     const name = activeContact;
-    if (!confirm("Are you sure you want to unblock " + name + "?")) return;
+
+    if (!confirm("Are you sure you want to unblock " + name + "?")) {
+      return;
+    }
+
     try {
       const response = await fetch(
         GATEWAY_HTTP + "/blocks/" + encodeURIComponent(name) +
-        "?token=" + encodeURIComponent(loadToken() || ""), { method: "DELETE" }
+        "?token=" + encodeURIComponent(loadToken() || ""),
+        { method: "DELETE" }
       );
+
       const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Could not unblock user.");
-      await loadBlockStatus(name);
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not unblock user.");
+      }
+
+      await loadBlockStatus(name, true);
+
       $("chat-menu").classList.add("hidden");
-    } catch (error) { alert(error.message); }
+
+    } catch (error) {
+      alert(error.message);
+    }
   }
 
   async function handleBlockAction() {
     if (!activeContact || !blockStatusReady) return;
-    if (blockStatus.blocked_by_me) await unblockUser();
-    else await blockUser();
+
+    if (blockStatus.blocked_by_me) {
+      await unblockUser();
+    } else {
+      await blockUser();
+    }
   }
 
   async function openContact(name) {
@@ -952,20 +1085,31 @@
 
     $("chat-title").textContent = name;
     $("chat-menu").classList.add("hidden");
+
     blockStatusReady = false;
-    blockStatus = { blocked_by_me: false, blocked_me: false };
+    blockStatus = {
+      blocked_by_me: false,
+      blocked_me: false
+    };
+
     renderBlockUI();
-    loadBlockStatus(name);
+
+    loadBlockStatus(name, false);
 
     // Display the selected contact's current presence.
     renderChatPresence();
 
     renderContacts();
-    renderMessages();
-
-    $("text").focus();
+    renderMessages(true);
 
     await loadHistory(name);
+
+    // Opening a conversation marks its incoming messages as read.
+    if (activeContact === name) {
+      sendRead(name);
+    }
+
+    renderContacts();
   }
 
   /* ---------- contact presence display ---------- */
@@ -993,10 +1137,149 @@
       "chat-presence " + (online ? "on" : "off");
   }
 
+  /* ---------- message status helpers ---------- */
+
+  // Move a message status forward only. Returns true if it changed.
+  function upgradeStatus(message, status) {
+    if (!status) return false;
+
+    if ((STATUS_RANK[status] || 0) > (STATUS_RANK[message.status] || 0)) {
+      message.status = status;
+      return true;
+    }
+
+    return false;
+  }
+
+  function applyTicks(span, status) {
+    const s = status || "SENT";
+
+    span.className = "message-status " +
+      (
+        s === "READ"
+          ? "read"
+          : s === "DELIVERED"
+            ? "delivered"
+            : "sent"
+      );
+
+    span.textContent =
+      s === "READ" || s === "DELIVERED"
+        ? "✓✓"
+        : "✓";
+
+    span.title =
+      s === "READ"
+        ? "Read"
+        : s === "DELIVERED"
+          ? "Delivered"
+          : "Sent";
+  }
+
+  // Update one tick in the DOM without rebuilding the whole chat.
+  function updateTickInDom(message) {
+    if (!message || !message.id) return;
+
+    const selector =
+      '[data-msg-id="' + CSS.escape(message.id) + '"] .message-status';
+
+    const span = $("messages").querySelector(selector);
+
+    if (span) applyTicks(span, message.status);
+  }
+
+  // Apply a status update received from the server.
+  function applyStatusUpdate(ids, status) {
+    if (!status || !ids.length) return;
+
+    const wanted = new Set(ids);
+    const found = new Set();
+
+    for (const contact in conversations) {
+      for (const message of conversations[contact]) {
+        if (!message.id || !wanted.has(message.id)) continue;
+
+        found.add(message.id);
+
+        // Ticks are only shown on messages sent by this user.
+        if (message.from !== me) continue;
+
+        if (upgradeStatus(message, status) && contact === activeContact) {
+          updateTickInDom(message);
+        }
+      }
+    }
+
+    // The update arrived before the message was added locally.
+    for (const id of ids) {
+      if (found.has(id)) continue;
+
+      const old = pendingStatuses.get(id);
+
+      if ((STATUS_RANK[status] || 0) > (STATUS_RANK[old] || 0)) {
+        pendingStatuses.set(id, status);
+      }
+    }
+  }
+
+  function sendDeliveryAck(id) {
+    if (!id || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+    ws.send(JSON.stringify({
+      type: "delivery_ack",
+      id: id
+    }));
+  }
+
+  // Tell the server which incoming messages the user has really seen.
+  // Only sent when the conversation is open and the tab is visible,
+  // and only for messages that are not already marked as read.
+  function sendRead(name) {
+    if (!name || name !== activeContact) return;
+
+    if (document.visibilityState !== "visible") return;
+
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    const list = conversations[name] || [];
+    const ids = [];
+
+    for (const message of list) {
+      if (message.from !== me && message.id && message.status !== "READ") {
+        ids.push(message.id);
+
+        if (ids.length >= MAX_READ_IDS) break;
+      }
+    }
+
+    if (!ids.length) return;
+
+    ws.send(JSON.stringify({
+      type: "read",
+      with: name,
+      ids: ids
+    }));
+
+    const sent = new Set(ids);
+
+    for (const message of list) {
+      if (message.id && sent.has(message.id)) {
+        message.status = "READ";
+      }
+    }
+
+    if (unread[name]) {
+      unread[name] = 0;
+      renderContacts();
+    }
+  }
+
   /* ---------- message history ---------- */
 
   async function loadHistory(name) {
-    if (historyLoaded.has(name)) return;
+    if (historyLoaded.has(name) || historyLoading.has(name)) return;
+
+    historyLoading.add(name);
 
     try {
       const url = GATEWAY_HTTP + "/history?token=" +
@@ -1011,35 +1294,52 @@
 
       const current = conversations[name] || [];
 
-      const have = new Set(
-        current.map((m) => m.id).filter(Boolean)
+      const byId = new Map(
+        current.filter((m) => m.id).map((m) => [m.id, m])
       );
 
-      const older = data.messages
-        .filter((m) => !have.has(m.id))
-        .map((m) => ({
+      const older = [];
+      let changed = false;
+
+      for (const m of data.messages) {
+        const existing = byId.get(m.id);
+
+        if (existing) {
+          // Refresh the status of messages we already have.
+          if (upgradeStatus(existing, m.status)) changed = true;
+          continue;
+        }
+
+        older.push({
           id: m.id,
           from: m.from,
           text: m.text || "",
           ts: m.ts,
-          attachment: m.attachment || null
-        }));
+          attachment: m.attachment || null,
+          status: m.status || "SENT"
+        });
+      }
 
       for (const m of older) {
         if (m.id) seen.add(m.id);
       }
+
+      const firstLoad = current.length === 0;
 
       conversations[name] = older.concat(current)
         .sort((a, b) => a.ts - b.ts);
 
       historyLoaded.add(name);
 
-      if (name === activeContact) {
-        renderMessages();
+      if (name === activeContact && (older.length || changed)) {
+        renderMessages(firstLoad);
       }
 
     } catch (e) {
       console.error("History error:", e);
+
+    } finally {
+      historyLoading.delete(name);
     }
   }
 
@@ -1070,14 +1370,16 @@
     if (!attachment) return null;
 
     const filePath = attachment.url ||
-      (attachment.id ? "/files/" + encodeURIComponent(attachment.id) : null);
+      (attachment.id
+        ? "/files/" + encodeURIComponent(attachment.id)
+        : null);
 
     if (!filePath) return null;
 
     const url = new URL(filePath, GATEWAY_HTTP);
 
     if (url.origin !== new URL(GATEWAY_HTTP).origin) {
-            return null;
+      return null;
     }
 
     url.searchParams.set("token", loadToken() || "");
@@ -1088,12 +1390,19 @@
   function isImageAttachment(attachment) {
     if (!attachment) return false;
 
-    const type = (attachment.content_type || attachment.mime_type || "")
-      .toLowerCase();
+    const type = (
+      attachment.content_type ||
+      attachment.mime_type ||
+      ""
+    ).toLowerCase();
 
     if (type.startsWith("image/")) return true;
 
-    const name = (attachment.filename || attachment.name || "").toLowerCase();
+    const name = (
+      attachment.filename ||
+      attachment.name ||
+      ""
+    ).toLowerCase();
 
     return /\.(png|jpe?g|gif|webp)$/.test(name);
   }
@@ -1126,10 +1435,13 @@
       image.loading = "lazy";
 
       image.onerror = () => {
-        image.replaceWith(document.createTextNode("Image unavailable."));
+        image.replaceWith(
+          document.createTextNode("Image unavailable.")
+        );
       };
 
       wrapper.appendChild(image);
+
     } else {
       const link = document.createElement("a");
 
@@ -1156,8 +1468,17 @@
 
   /* ---------- render messages ---------- */
 
-  function renderMessages() {
+  // forceScroll = true always jumps to the newest message.
+  // Otherwise the view only follows new messages if the user was
+  // already at the bottom, so reading older messages is not interrupted.
+  function renderMessages(forceScroll) {
     const box = $("messages");
+
+    const wasAtBottom =
+      box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+
+    const previousScrollTop = box.scrollTop;
+
     box.textContent = "";
 
     const list = activeContact
@@ -1185,6 +1506,10 @@
         (m.from === me ? "me" : "them") +
         (m.failed ? " failed" : "");
 
+      if (m.id) {
+        bubble.dataset.msgId = m.id;
+      }
+
       if (m.text) {
         const text = document.createElement("div");
         text.textContent = m.text;
@@ -1198,15 +1523,29 @@
       const time = document.createElement("div");
 
       time.className = "time";
+
       time.textContent = m.failed
         ? "not delivered"
         : formatTime(m.ts);
+
+      // Only show checkmarks on messages sent by the current user.
+      if (m.from === me && !m.failed) {
+        const status = document.createElement("span");
+
+        applyTicks(status, m.status || "SENT");
+
+        time.appendChild(status);
+      }
 
       bubble.appendChild(time);
       box.appendChild(bubble);
     }
 
-    box.scrollTop = box.scrollHeight;
+    if (forceScroll || wasAtBottom) {
+      box.scrollTop = box.scrollHeight;
+    } else {
+      box.scrollTop = previousScrollTop;
+    }
   }
 
   function addMessage(contact, msg) {
@@ -1214,10 +1553,20 @@
       conversations[contact] = [];
     }
 
+    // Apply a status notification that arrived before this message.
+    if (msg.id && pendingStatuses.has(msg.id)) {
+      if (msg.from === me) {
+        upgradeStatus(msg, pendingStatuses.get(msg.id));
+      }
+
+      pendingStatuses.delete(msg.id);
+    }
+
     conversations[contact].push(msg);
 
     if (contact === activeContact) {
-      renderMessages();
+      // Always follow the user's own messages.
+      renderMessages(msg.from === me);
     }
 
     renderContacts();
@@ -1247,6 +1596,18 @@
       // Wait for the server's current online-users list.
       presenceReady = false;
       renderChatPresence();
+
+      // Re-sync everything that may have changed while disconnected
+      // (delivered / read updates the sender could not receive).
+      historyLoaded.clear();
+
+      if (activeContact) {
+        const name = activeContact;
+
+        loadHistory(name).then(() => {
+          if (activeContact === name) sendRead(name);
+        });
+      }
     };
 
     ws.onmessage = (ev) => {
@@ -1277,13 +1638,25 @@
       }
 
       reconnectTimer = setTimeout(connect, 2000);
-          };
+    };
   }
 
   function handleIncoming(d) {
 
+    // Blocked response.
     if (d.type === "blocked") {
-      alert(d.message || "Messaging is unavailable for this conversation.");
+      alert(
+        d.message ||
+        "Messaging is unavailable for this conversation."
+      );
+      return;
+    }
+
+    // The other user blocked / unblocked us: refresh the open chat.
+    if (d.type === "block_update") {
+      if (d.by && d.by === activeContact) {
+        loadBlockStatus(d.by, true);
+      }
       return;
     }
 
@@ -1309,14 +1682,36 @@
       return;
     }
 
+    // Message delivery/read status update (one or many messages).
+    if (d.type === "message_status") {
+      const ids = Array.isArray(d.ids)
+        ? d.ids
+        : (d.id ? [d.id] : []);
+
+      applyStatusUpdate(ids, d.status);
+      return;
+    }
+
     // Normal incoming message.
     if (d.type === "message") {
-      if (d.id && seen.has(d.id)) return;
 
-      if (d.id) seen.add(d.id);
+      const isOpen =
+        d.from === activeContact &&
+        document.visibilityState === "visible";
 
-      if (d.from !== activeContact) {
-        unread[d.from] = (unread[d.from] || 0) + 1;
+      // If this message was already processed, just acknowledge again.
+      if (d.id && seen.has(d.id)) {
+        if (isOpen) {
+          sendRead(d.from);
+        } else {
+          sendDeliveryAck(d.id);
+        }
+
+        return;
+      }
+
+      if (d.id) {
+        seen.add(d.id);
       }
 
       addMessage(d.from, {
@@ -1324,12 +1719,36 @@
         from: d.from,
         text: d.text || "",
         ts: d.ts || Date.now() / 1000,
-        attachment: d.attachment || null
+        attachment: d.attachment || null,
+        // "DELIVERED" here means: received but not read yet.
+        status: "DELIVERED"
       });
 
-    } else if (d.type === "sent") {
+      if (isOpen) {
+        // The user is looking at this conversation right now.
+        unread[d.from] = 0;
+        sendRead(d.from);
 
-      if (d.id) seen.add(d.id);
+      } else {
+        // The receiver's application has the message, but the user
+        // has not seen it yet: confirm delivery only.
+        unread[d.from] = (unread[d.from] || 0) + 1;
+        sendDeliveryAck(d.id);
+      }
+
+      renderContacts();
+
+      return;
+    }
+
+    // Confirmation for the sender.
+    if (d.type === "sent") {
+
+      if (d.id && seen.has(d.id)) return;
+
+      if (d.id) {
+        seen.add(d.id);
+      }
 
       addMessage(d.to, {
         id: d.id,
@@ -1337,7 +1756,8 @@
         text: d.text || "",
         ts: d.ts || Date.now() / 1000,
         attachment: d.attachment || null,
-        failed: !d.ok
+        failed: !d.ok,
+        status: d.status || "SENT"
       });
     }
   }
@@ -1356,6 +1776,7 @@
       alert("Please wait while the conversation status loads.");
       return;
     }
+
     if (isConversationBlocked()) {
       alert("Messaging is unavailable for this conversation.");
       return;
@@ -1477,7 +1898,7 @@
       preview.appendChild(icon);
       preview.appendChild(filename);
       preview.appendChild(size);
-          }
+    }
 
     $("attachment-preview").classList.remove("hidden");
     $("file-caption").focus();
@@ -1485,6 +1906,7 @@
 
   async function uploadFile() {
     if (!selectedFile || !activeContact) return;
+
     if (!blockStatusReady || isConversationBlocked()) {
       alert("You cannot send files in this conversation.");
       clearSelectedFile();
@@ -1520,7 +1942,8 @@
 
       if (!response.ok) {
         throw new Error(
-          data.detail || "File upload failed (code " + response.status + ")."
+          data.detail ||
+          "File upload failed (code " + response.status + ")."
         );
       }
 
@@ -1555,7 +1978,8 @@
         text: messageData.text || caption,
         ts: messageData.ts || data.ts || Date.now() / 1000,
         attachment: attachment,
-        failed: false
+        failed: false,
+        status: messageData.status || "SENT"
       });
 
       clearSelectedFile();
@@ -1605,14 +2029,20 @@
 
   $("chat-menu-btn").addEventListener("click", (event) => {
     event.stopPropagation();
+
     if (!activeContact) return;
+
     $("chat-menu").classList.toggle("hidden");
   });
 
-  $("block-action-btn").addEventListener("click", handleBlockAction);
+  $("block-action-btn").addEventListener(
+    "click",
+    handleBlockAction
+  );
 
   document.addEventListener("click", (event) => {
     const container = document.querySelector(".chat-menu-container");
+
     if (container && !container.contains(event.target)) {
       $("chat-menu").classList.add("hidden");
     }
@@ -1653,6 +2083,20 @@
     ) {
       clearSelectedFile();
     }
+  });
+
+  // When the user returns to the browser tab, mark the visible
+  // conversation's unread incoming messages as read (one batch event).
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !activeContact) {
+      return;
+    }
+
+    sendRead(activeContact);
+  });
+
+  window.addEventListener("focus", () => {
+    if (activeContact) sendRead(activeContact);
   });
 
   init();
