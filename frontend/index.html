@@ -288,6 +288,7 @@
     }
 
     .bubble {
+      position: relative;
       max-width: 70%;
       padding: 7px 10px;
       border-radius: 8px;
@@ -299,6 +300,78 @@
     .bubble.me { align-self: flex-end; background: #d9fdd3; }
     .bubble.them { align-self: flex-start; background: white; }
     .bubble.failed { background: #fdecea; }
+
+    /* ---------- date separators ---------- */
+    .date-separator {
+      align-self: center;
+      margin: 8px 0;
+      padding: 5px 12px;
+      background: rgba(255, 255, 255, .92);
+      color: #667781;
+      font-size: 12px;
+      line-height: 1.2;
+      border-radius: 8px;
+      box-shadow: 0 1px 1px rgba(0, 0, 0, .13);
+      user-select: none;
+    }
+
+    /* ---------- delete messages ---------- */
+    .bubble.deleted { background: #f3f3f3; }
+
+    .deleted-note {
+      color: #888;
+      font-style: italic;
+    }
+
+    .bubble-menu-btn {
+      position: absolute;
+      top: 2px;
+      right: 4px;
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: rgba(255,255,255,.75);
+      color: #666;
+      font-size: 13px;
+      line-height: 20px;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity .15s;
+    }
+
+    .bubble:hover .bubble-menu-btn,
+    .bubble-menu-btn:focus {
+      opacity: 1;
+    }
+
+    @media (hover: none) {
+      .bubble-menu-btn { opacity: .6; }
+    }
+
+    .message-menu {
+      position: fixed;
+      width: 180px;
+      background: white;
+      border-radius: 7px;
+      box-shadow: 0 3px 12px rgba(0,0,0,.22);
+      z-index: 1100;
+      overflow: hidden;
+    }
+
+    .message-menu button {
+      width: 100%;
+      border: none;
+      background: white;
+      text-align: left;
+      padding: 12px;
+      cursor: pointer;
+      color: #b3261e;
+      font-size: 14px;
+    }
+
+    .message-menu button:hover { background: #f5f5f5; }
 
     .time {
       font-size: 11px;
@@ -605,6 +678,12 @@
         <button type="submit" id="send-btn">Send</button>
       </form>
     </div>
+  </div>
+
+  <!-- ===== Message Context Menu ===== -->
+  <div id="message-menu" class="message-menu hidden">
+    <button type="button" id="delete-me-btn">Delete for me</button>
+    <button type="button" id="delete-everyone-btn">Delete for everyone</button>
   </div>
 
   <!-- ===== Attachment Preview Modal ===== -->
@@ -1245,7 +1324,12 @@
     const ids = [];
 
     for (const message of list) {
-      if (message.from !== me && message.id && message.status !== "READ") {
+      if (
+        message.from !== me &&
+        message.id &&
+        !message.deleted &&
+        message.status !== "READ"
+      ) {
         ids.push(message.id);
 
         if (ids.length >= MAX_READ_IDS) break;
@@ -1301,12 +1385,23 @@
       const older = [];
       let changed = false;
 
+      const serverIds = new Set(data.messages.map((m) => m.id));
+
       for (const m of data.messages) {
         const existing = byId.get(m.id);
 
         if (existing) {
           // Refresh the status of messages we already have.
           if (upgradeStatus(existing, m.status)) changed = true;
+
+          // Deleted for everyone while this tab was offline.
+          if (m.deleted && !existing.deleted) {
+            existing.deleted = true;
+            existing.text = "";
+            existing.attachment = null;
+            changed = true;
+          }
+
           continue;
         }
 
@@ -1316,8 +1411,31 @@
           text: m.text || "",
           ts: m.ts,
           attachment: m.attachment || null,
-          status: m.status || "SENT"
+          status: m.status || "SENT",
+          deleted: !!m.deleted
         });
+      }
+
+      // Messages the server no longer returns were deleted "for me"
+      // (for example from another tab). Only messages inside the time
+      // window the server answered for are checked, so older history and
+      // messages that arrived while the request was running are kept.
+      let kept = current;
+
+      if (data.messages.length) {
+        const times = data.messages.map((m) => m.ts);
+        const oldest = Math.min(...times);
+        const newest = Math.max(...times);
+
+        kept = current.filter((m) =>
+          !m.id ||
+          m.failed ||
+          serverIds.has(m.id) ||
+          m.ts < oldest ||
+          m.ts > newest
+        );
+
+        if (kept.length !== current.length) changed = true;
       }
 
       for (const m of older) {
@@ -1326,7 +1444,7 @@
 
       const firstLoad = current.length === 0;
 
-      conversations[name] = older.concat(current)
+      conversations[name] = older.concat(kept)
         .sort((a, b) => a.ts - b.ts);
 
       historyLoaded.add(name);
@@ -1466,6 +1584,163 @@
     container.appendChild(wrapper);
   }
 
+  /* ---------- delete messages ---------- */
+
+  // The message the right-click menu is currently open for.
+  let menuMessage = null;
+
+  function hideMessageMenu() {
+    menuMessage = null;
+    $("message-menu").classList.add("hidden");
+  }
+
+  function showMessageMenu(x, y, message) {
+    menuMessage = message;
+
+    // "Delete for everyone" is only offered on the current user's own,
+    // saved, not-yet-deleted messages. The server enforces this again.
+    const canDeleteForEveryone =
+      message.from === me &&
+      !!message.id &&
+      !message.failed &&
+      !message.deleted;
+
+    $("delete-everyone-btn").classList.toggle(
+      "hidden",
+      !canDeleteForEveryone
+    );
+
+    const menu = $("message-menu");
+
+    menu.classList.remove("hidden");
+
+    const left = Math.min(x, window.innerWidth - menu.offsetWidth - 8);
+    const top = Math.min(y, window.innerHeight - menu.offsetHeight - 8);
+
+    menu.style.left = Math.max(8, left) + "px";
+    menu.style.top = Math.max(8, top) + "px";
+  }
+
+  function removeMessageLocally(message) {
+    for (const contact in conversations) {
+      const list = conversations[contact];
+      const index = list.indexOf(message);
+
+      if (index === -1) continue;
+
+      list.splice(index, 1);
+
+      if (contact === activeContact) renderMessages();
+
+      return;
+    }
+  }
+
+  // Apply a deletion locally. Safe to call more than once for the
+  // same message (HTTP response + WebSocket event).
+  function applyMessageDeleted(id, scope) {
+    if (!id) return;
+
+    pendingStatuses.delete(id);
+
+    for (const contact in conversations) {
+      const list = conversations[contact];
+      const index = list.findIndex((m) => m.id === id);
+
+      if (index === -1) continue;
+
+      const message = list[index];
+
+      // An unread incoming message no longer counts as unread.
+      if (
+        message.from !== me &&
+        message.status !== "READ" &&
+        unread[contact] > 0
+      ) {
+        unread[contact] -= 1;
+      }
+
+      if (scope === "everyone") {
+        message.deleted = true;
+        message.text = "";
+        message.attachment = null;
+      } else {
+        list.splice(index, 1);
+      }
+
+      if (contact === activeContact) renderMessages();
+
+      renderContacts();
+
+      return;
+    }
+  }
+
+  async function deleteMessage(message, scope) {
+    if (!message) return;
+
+    const question = scope === "everyone"
+      ? "Delete this message for everyone?\n\n" +
+        "It will be replaced by \"This message was deleted\" " +
+        "for both you and the other person."
+      : "Delete this message for you?\n\n" +
+        "It will be removed from your chat only. " +
+        "The other person will still see it.";
+
+    if (!confirm(question)) return;
+
+    // Messages that never reached the server only exist locally.
+    if (!message.id || message.failed) {
+      removeMessageLocally(message);
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        GATEWAY_HTTP + "/messages/" + encodeURIComponent(message.id) +
+        "?scope=" + scope +
+        "&token=" + encodeURIComponent(loadToken() || ""),
+        { method: "DELETE" }
+      );
+
+      let data = {};
+
+      try { data = await response.json(); } catch (e) {}
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not delete the message.");
+      }
+
+      applyMessageDeleted(message.id, scope);
+
+    } catch (error) {
+      alert(error.message || "Could not delete the message.");
+    }
+  }
+
+  /* ---------- date separators ---------- */
+
+  // Calendar day of a message timestamp (seconds, as stored in the
+  // database), in the viewer's local time zone.
+  function dayKey(ts) {
+    const date = new Date(ts * 1000);
+
+    if (isNaN(date.getTime())) return null;
+
+    return date.getFullYear() + "-" +
+      date.getMonth() + "-" +
+      date.getDate();
+  }
+
+  // DD/MM/YYYY
+  function formatDateLabel(ts) {
+    const date = new Date(ts * 1000);
+
+    return String(date.getDate()).padStart(2, "0") + "/" +
+      String(date.getMonth() + 1).padStart(2, "0") + "/" +
+      date.getFullYear();
+  }
+
   /* ---------- render messages ---------- */
 
   // forceScroll = true always jumps to the newest message.
@@ -1498,7 +1773,25 @@
       return;
     }
 
-    for (const m of list) {
+    // Messages are drawn oldest to newest (stable sort, so equal
+    // timestamps keep their order) so each day gets exactly one separator.
+    let lastDay = null;
+
+    for (const m of list.slice().sort((a, b) => a.ts - b.ts)) {
+
+      const currentDay = dayKey(m.ts);
+
+      if (currentDay && currentDay !== lastDay) {
+        const separator = document.createElement("div");
+
+        separator.className = "date-separator";
+        separator.textContent = formatDateLabel(m.ts);
+
+        box.appendChild(separator);
+
+        lastDay = currentDay;
+      }
+
       const bubble = document.createElement("div");
 
       bubble.className =
@@ -1510,14 +1803,24 @@
         bubble.dataset.msgId = m.id;
       }
 
-      if (m.text) {
-        const text = document.createElement("div");
-        text.textContent = m.text;
-        bubble.appendChild(text);
-      }
+      if (m.deleted) {
+        bubble.classList.add("deleted");
 
-      if (m.attachment) {
-        displayAttachment(bubble, m.attachment);
+        const note = document.createElement("div");
+        note.className = "deleted-note";
+        note.textContent = "🚫 This message was deleted";
+        bubble.appendChild(note);
+
+      } else {
+        if (m.text) {
+          const text = document.createElement("div");
+          text.textContent = m.text;
+          bubble.appendChild(text);
+        }
+
+        if (m.attachment) {
+          displayAttachment(bubble, m.attachment);
+        }
       }
 
       const time = document.createElement("div");
@@ -1536,6 +1839,27 @@
 
         time.appendChild(status);
       }
+
+      // Right-click menu, plus a small button for touch screens.
+      bubble.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        showMessageMenu(event.clientX, event.clientY, m);
+      });
+
+      const optionsButton = document.createElement("button");
+
+      optionsButton.type = "button";
+      optionsButton.className = "bubble-menu-btn";
+      optionsButton.textContent = "▾";
+      optionsButton.title = "Message options";
+      optionsButton.setAttribute("aria-label", "Message options");
+
+      optionsButton.addEventListener("click", () => {
+        const rect = optionsButton.getBoundingClientRect();
+        showMessageMenu(rect.left, rect.bottom, m);
+      });
+
+      bubble.appendChild(optionsButton);
 
       bubble.appendChild(time);
       box.appendChild(bubble);
@@ -1679,6 +2003,12 @@
       }
 
       renderChatPresence();
+      return;
+    }
+
+    // A message was deleted (for everyone, or "for me" in another tab).
+    if (d.type === "message_deleted") {
+      applyMessageDeleted(d.id, d.scope);
       return;
     }
 
@@ -2098,6 +2428,41 @@
   window.addEventListener("focus", () => {
     if (activeContact) sendRead(activeContact);
   });
+
+  // ----- message context menu -----
+
+  $("delete-me-btn").addEventListener("click", () => {
+    const message = menuMessage;
+    hideMessageMenu();
+    deleteMessage(message, "me");
+  });
+
+  $("delete-everyone-btn").addEventListener("click", () => {
+    const message = menuMessage;
+    hideMessageMenu();
+    deleteMessage(message, "everyone");
+  });
+
+  // Close the menu when clicking anywhere else.
+  document.addEventListener("click", (event) => {
+    // The options button opens the menu in its own click handler.
+    if (event.target.closest(".bubble-menu-btn")) return;
+
+    hideMessageMenu();
+  });
+
+  // Right-clicking outside a message closes the menu.
+  document.addEventListener("contextmenu", (event) => {
+    if (!event.target.closest(".bubble")) hideMessageMenu();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hideMessageMenu();
+  });
+
+  window.addEventListener("resize", hideMessageMenu);
+
+  $("messages").addEventListener("scroll", hideMessageMenu);
 
   init();
 </script>

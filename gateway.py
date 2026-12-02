@@ -252,6 +252,30 @@ def init_db():
                     WHERE published = FALSE
                 """)
 
+                # Delete for everyone: the row stays (so ordering, ticks and
+                # permission checks keep working) but its content is erased.
+                cur.execute("""
+                    ALTER TABLE messages
+                    ADD COLUMN IF NOT EXISTS deleted_for_everyone BOOLEAN
+                    NOT NULL DEFAULT FALSE
+                """)
+
+                cur.execute("""
+                    ALTER TABLE messages
+                    ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ
+                """)
+
+                # Delete for me: one row per (message, user) who hid it.
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS message_deletions (
+                        message_id TEXT NOT NULL
+                            REFERENCES messages(id) ON DELETE CASCADE,
+                        username TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        PRIMARY KEY (message_id, username)
+                    )
+                """)
+
                 # User block relationships
                 cur.execute("""
                     CREATE TABLE IF NOT EXISTS user_blocks (
@@ -366,7 +390,8 @@ def db_history(user, other, limit):
                         a.original_name,
                         a.content_type,
                         a.size,
-                        m.status
+                        m.status,
+                        m.deleted_for_everyone
 
                     FROM messages m
 
@@ -374,15 +399,23 @@ def db_history(user, other, limit):
                     ON m.attachment_id = a.id
 
                     WHERE
-                        (m.sender = %s AND m.recipient = %s)
-                        OR
-                        (m.sender = %s AND m.recipient = %s)
+                        (
+                            (m.sender = %s AND m.recipient = %s)
+                            OR
+                            (m.sender = %s AND m.recipient = %s)
+                        )
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM message_deletions d
+                            WHERE d.message_id = m.id
+                              AND d.username = %s
+                        )
 
                     ORDER BY m.created_at DESC
 
                     LIMIT %s
                     """,
-                    (user, other, other, user, limit)
+                    (user, other, other, user, user, limit)
                 )
 
                 rows = cur.fetchall()
@@ -396,9 +429,12 @@ def db_history(user, other, limit):
 
     for r in rows:
 
+        deleted = bool(r[9])
+
         attachment = None
 
-        if r[4]:
+        # A message deleted for everyone never exposes its attachment.
+        if r[4] and not deleted:
             attachment = {
                 "id": r[4],
                 "filename": r[5],
@@ -410,10 +446,11 @@ def db_history(user, other, limit):
         result.append({
             "id": r[0],
             "from": r[1],
-            "text": r[2],
+            "text": "" if deleted else r[2],
             "ts": float(r[3]),
             "attachment": attachment,
-            "status": r[8] or "SENT"
+            "status": r[8] or "SENT",
+            "deleted": deleted
         })
 
     return result
@@ -540,6 +577,7 @@ def db_get_unpublished(min_age_seconds, limit):
                     ON m.attachment_id = a.id
 
                     WHERE m.published = FALSE
+                      AND m.deleted_for_everyone = FALSE
                       AND m.created_at < NOW() - (%s * INTERVAL '1 second')
 
                     ORDER BY m.created_at ASC
@@ -681,6 +719,219 @@ def db_get_attachment(file_id):
 
     finally:
         conn.close()
+
+
+# ============================================================
+# DATABASE MESSAGE DELETION OPERATIONS
+# ============================================================
+
+def db_delete_for_me(mid, username):
+    """
+    Hide a message from `username` only.
+    Returns the other participant's name, or None if the message does
+    not exist or `username` is not part of that conversation.
+    """
+
+    conn = get_db()
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT sender, recipient
+                    FROM messages
+                    WHERE id = %s
+                    """,
+                    (mid,)
+                )
+
+                row = cur.fetchone()
+
+                if not row:
+                    return None
+
+                sender, recipient = row
+
+                if username not in (sender, recipient):
+                    return None
+
+                cur.execute(
+                    """
+                    INSERT INTO message_deletions (message_id, username)
+                    VALUES (%s, %s)
+                    ON CONFLICT (message_id, username) DO NOTHING
+                    """,
+                    (mid, username)
+                )
+
+                return recipient if username == sender else sender
+
+    finally:
+        conn.close()
+
+
+def db_delete_for_everyone(mid, username):
+    """
+    Erase a message for both participants. Only the sender may do this.
+
+    Returns (state, info):
+      ("not_found", None)  unknown message or not a participant
+      ("forbidden", None)  participant, but not the sender
+      ("ok", {...})        deleted (or already deleted)
+    """
+
+    conn = get_db()
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT sender, recipient, attachment_id,
+                           deleted_for_everyone
+                    FROM messages
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (mid,)
+                )
+
+                row = cur.fetchone()
+
+                if not row:
+                    return "not_found", None
+
+                sender, recipient, attachment_id, already = row
+
+                if username not in (sender, recipient):
+                    return "not_found", None
+
+                # Permission is enforced here, on the server.
+                if sender != username:
+                    return "forbidden", None
+
+                stored_name = None
+
+                if not already:
+                    # Content is erased. `published = TRUE` stops the
+                    # outbox loop from ever sending it again.
+                    cur.execute(
+                        """
+                        UPDATE messages
+                        SET deleted_for_everyone = TRUE,
+                            deleted_at = NOW(),
+                            text = '',
+                            published = TRUE
+                        WHERE id = %s
+                        """,
+                        (mid,)
+                    )
+
+                    if attachment_id:
+                        cur.execute(
+                            """
+                            SELECT stored_name
+                            FROM attachments
+                            WHERE id = %s
+                            """,
+                            (attachment_id,)
+                        )
+
+                        att = cur.fetchone()
+
+                        stored_name = att[0] if att else None
+
+                return "ok", {
+                    "recipient": recipient,
+                    "stored_name": stored_name,
+                    "already": already
+                }
+
+    finally:
+        conn.close()
+
+
+def db_attachment_deletion_state(file_id, username):
+    """
+    Returns (deleted_for_everyone, deleted_for_this_user) for the
+    message that owns the attachment, or None if there is no such message.
+    """
+
+    conn = get_db()
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        m.deleted_for_everyone,
+                        EXISTS (
+                            SELECT 1
+                            FROM message_deletions d
+                            WHERE d.message_id = m.id
+                              AND d.username = %s
+                        )
+                    FROM messages m
+                    WHERE m.attachment_id = %s
+                    LIMIT 1
+                    """,
+                    (username, file_id)
+                )
+
+                row = cur.fetchone()
+
+                return (bool(row[0]), bool(row[1])) if row else None
+
+    finally:
+        conn.close()
+
+
+def db_message_hidden_for(mid, username):
+    """
+    True if the message was deleted for everyone, or deleted by
+    `username`. Used so a queued message is never delivered after
+    it was deleted.
+    """
+
+    conn = get_db()
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        m.deleted_for_everyone
+                        OR EXISTS (
+                            SELECT 1
+                            FROM message_deletions d
+                            WHERE d.message_id = m.id
+                              AND d.username = %s
+                        )
+                    FROM messages m
+                    WHERE m.id = %s
+                    """,
+                    (username, mid)
+                )
+
+                row = cur.fetchone()
+
+                return bool(row[0]) if row else False
+
+    finally:
+        conn.close()
+
+
+def delete_stored_file(stored_name):
+    """Remove an uploaded file from disk (name comes from the database)."""
+
+    try:
+        (UPLOAD_DIR / Path(stored_name).name).unlink(missing_ok=True)
+
+    except OSError as e:
+        print(f"Could not delete stored file {stored_name}: {e}")
 
 
 # ============================================================
@@ -1270,6 +1521,108 @@ async def unblock_user(other_user: str, token: str):
 
 
 # ============================================================
+# DELETE MESSAGES
+# ============================================================
+
+@app.delete("/messages/{message_id}")
+async def delete_message(
+    message_id: str,
+    token: str,
+    scope: str = Query("me")
+):
+    try:
+        username = await verify(token)
+
+    except httpx.HTTPError:
+        raise HTTPException(503, "Users service unavailable")
+
+    if not username:
+        raise HTTPException(401, "Invalid token")
+
+    scope = scope.strip().lower()
+    message_id = message_id.strip()
+
+    if scope not in ("me", "everyone"):
+        raise HTTPException(400, "Invalid delete scope")
+
+    if not message_id:
+        raise HTTPException(400, "Invalid message")
+
+    # ---------------- Delete for me ----------------
+
+    if scope == "me":
+        try:
+            other = await asyncio.to_thread(
+                db_delete_for_me,
+                message_id,
+                username
+            )
+
+        except psycopg2.Error as e:
+            print(f"Delete for me failed: {e}")
+            raise HTTPException(503, "Could not delete message")
+
+        if other is None:
+            raise HTTPException(404, "Message not found")
+
+        # Keep the user's other tabs in sync.
+        await notify_user(username, {
+            "type": "message_deleted",
+            "scope": "me",
+            "id": message_id,
+            "with": other
+        })
+
+        return {"ok": True, "scope": "me", "id": message_id}
+
+    # ---------------- Delete for everyone ----------------
+
+    try:
+        state, info = await asyncio.to_thread(
+            db_delete_for_everyone,
+            message_id,
+            username
+        )
+
+    except psycopg2.Error as e:
+        print(f"Delete for everyone failed: {e}")
+        raise HTTPException(503, "Could not delete message")
+
+    if state == "not_found":
+        raise HTTPException(404, "Message not found")
+
+    if state == "forbidden":
+        raise HTTPException(
+            403,
+            "Only the sender can delete a message for everyone."
+        )
+
+    # The attachment file is removed from disk, so it can no longer
+    # be downloaded through this message.
+    if info["stored_name"]:
+        await asyncio.to_thread(delete_stored_file, info["stored_name"])
+
+    recipient = info["recipient"]
+
+    # Real-time notification for both participants (all their tabs).
+    await notify_user(username, {
+        "type": "message_deleted",
+        "scope": "everyone",
+        "id": message_id,
+        "with": recipient
+    })
+
+    await notify_user(recipient, {
+        "type": "message_deleted",
+        "scope": "everyone",
+        "id": message_id,
+        "with": username
+    })
+
+    return {"ok": True, "scope": "everyone", "id": message_id}
+
+
+# ============================================================
 # FILE UPLOAD
 # ============================================================
 
@@ -1507,6 +1860,31 @@ async def download_file(
             "You are not allowed to access this file"
         )
 
+    # Attachments of deleted messages are no longer accessible.
+    try:
+        deletion_state = await asyncio.to_thread(
+            db_attachment_deletion_state,
+            file_id,
+            username
+        )
+
+    except psycopg2.Error as e:
+        print(f"Attachment database error: {e}")
+
+        raise HTTPException(
+            503,
+            "Could not retrieve attachment"
+        )
+
+    if deletion_state:
+        deleted_everyone, deleted_for_me = deletion_state
+
+        if deleted_everyone:
+            raise HTTPException(410, "This file was deleted.")
+
+        if deleted_for_me:
+            raise HTTPException(404, "File not found")
+
     file_path = UPLOAD_DIR / stored_name
 
     if not file_path.is_file():
@@ -1566,6 +1944,18 @@ async def pusher(ws, username):
 
             # Messages from a blocked conversation are discarded.
             if sender and await is_blocked(username, sender):
+                await client.post(ack_url)
+                continue
+
+            # Never deliver a message that was deleted (for everyone, or
+            # by this recipient) while it was still waiting in the queue.
+            queued_id = payload.get("id") or msg.get("id")
+
+            if queued_id and await asyncio.to_thread(
+                db_message_hidden_for,
+                str(queued_id),
+                username
+            ):
                 await client.post(ack_url)
                 continue
 
