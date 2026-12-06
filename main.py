@@ -1,7 +1,8 @@
-
 import asyncio
-import time
 import os
+import sqlite3
+import threading
+import time
 from collections import deque
 from uuid import uuid4
 
@@ -29,11 +30,81 @@ PEERS = [
     if peer
 ]
 
+# Durable storage: path of this broker's own SQLite file.
+# Empty = memory only (this is what the unit tests use).
+DB_PATH = os.getenv("DB_PATH", "")
+db_conn = None
+
+# One lock protects the in-memory state AND the SQLite file together.
+# FastAPI runs "def" endpoints in a thread pool, so two requests can touch
+# the queues at the same moment (for example a publish and an ack).
+state_lock = threading.RLock()
+
 
 class MessageIn(BaseModel):
     body: str
     id: str | None = None
 
+
+# ------------------------------------------------------------------
+# Durable storage (every function below is called with state_lock held,
+# except init_storage which takes the lock itself)
+# ------------------------------------------------------------------
+
+def init_storage():
+    """Open the SQLite file and reload every message that was not acknowledged."""
+    global db_conn
+
+    if not DB_PATH:
+        return
+
+    db_conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    db_conn.execute("PRAGMA journal_mode=WAL")
+    db_conn.execute("PRAGMA synchronous=NORMAL")
+    db_conn.execute(
+        "CREATE TABLE IF NOT EXISTS messages ("
+        " seq INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " id TEXT UNIQUE NOT NULL,"
+        " queue TEXT NOT NULL,"
+        " body TEXT NOT NULL)"
+    )
+    db_conn.commit()
+
+    rows = db_conn.execute(
+        "SELECT id, queue, body FROM messages ORDER BY seq"
+    ).fetchall()
+
+    with state_lock:
+        for message_id, queue_name, body in rows:
+            queues.setdefault(queue_name, deque()).append(
+                {"id": message_id, "body": body}
+            )
+
+    print(f"Recovered {len(rows)} messages from {DB_PATH}")
+
+
+def store_message(queue_name, message):
+    if db_conn is None:
+        return
+
+    db_conn.execute(
+        "INSERT OR IGNORE INTO messages (id, queue, body) VALUES (?, ?, ?)",
+        (message["id"], queue_name, message["body"])
+    )
+    db_conn.commit()
+
+
+def delete_message(message_id):
+    if db_conn is None:
+        return
+
+    db_conn.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+    db_conn.commit()
+
+
+# ------------------------------------------------------------------
+# API
+# ------------------------------------------------------------------
 
 @app.get("/")
 def hello():
@@ -41,6 +112,7 @@ def hello():
 
 
 def message_exists(message_id):
+    """Caller must hold state_lock."""
     for queue in queues.values():
         if any(msg["id"] == message_id for msg in queue):
             return True
@@ -58,16 +130,20 @@ def publish(queue_name: str, msg: MessageIn):
         "body": msg.body
     }
 
-    if message_exists(message["id"]):
-        return {
-            "status": "already_exists",
-            "id": message["id"]
-        }
+    with state_lock:
+        if message_exists(message["id"]):
+            return {
+                "status": "already_exists",
+                "id": message["id"]
+            }
 
-    if queue_name not in queues:
-        queues[queue_name] = deque()
+        if queue_name not in queues:
+            queues[queue_name] = deque()
 
-    queues[queue_name].append(message)
+        queues[queue_name].append(message)
+
+        # Written to disk before the broker answers "published".
+        store_message(queue_name, message)
 
     # Replicate only original publications.
     # Replicated messages already have an ID.
@@ -90,39 +166,47 @@ def publish(queue_name: str, msg: MessageIn):
 
 @app.get("/queues/{queue_name}/messages")
 def consume(queue_name: str):
-    if queue_name not in queues or not queues[queue_name]:
-        raise HTTPException(
-            status_code=404,
-            detail="No messages"
+    with state_lock:
+        if queue_name not in queues or not queues[queue_name]:
+            raise HTTPException(
+                status_code=404,
+                detail="No messages"
+            )
+
+        message = queues[queue_name].popleft()
+
+        in_flight[message["id"]] = (
+            queue_name,
+            message,
+            time.time()
         )
-
-    message = queues[queue_name].popleft()
-
-    in_flight[message["id"]] = (
-        queue_name,
-        message,
-        time.time()
-    )
 
     return message
 
 
 def remove_message(message_id):
-    # Remove the message from all local queues.
-    for queue_name, queue in queues.items():
-        queues[queue_name] = deque(
-            msg for msg in queue
-            if msg["id"] != message_id
-        )
+    """Caller must hold state_lock."""
+
+    # Remove the message from the local queues (in place: no queue is
+    # ever replaced, so a concurrent publish cannot be lost).
+    for queue in queues.values():
+        for msg in queue:
+            if msg["id"] == message_id:
+                queue.remove(msg)
+                break
 
     # Remove it from local in-flight messages.
     in_flight.pop(message_id, None)
+
+    # Remove it from disk.
+    delete_message(message_id)
 
 
 @app.post("/messages/{message_id}/ack")
 def ack(message_id: str, replicate: bool = True):
     # Remove this message locally.
-    remove_message(message_id)
+    with state_lock:
+        remove_message(message_id)
 
     # Propagate ACK to the other brokers.
     if replicate:
@@ -144,13 +228,15 @@ def ack(message_id: str, replicate: bool = True):
 
 @app.get("/stats")
 def stats():
-    return {
-        "queues": {
-            name: len(queue)
-            for name, queue in queues.items()
-        },
-        "in_flight": len(in_flight)
-    }
+    with state_lock:
+        return {
+            "queues": {
+                name: len(queue)
+                for name, queue in queues.items()
+            },
+            "in_flight": len(in_flight),
+            "persistent": db_conn is not None
+        }
 
 
 async def redelivery_checker():
@@ -159,21 +245,23 @@ async def redelivery_checker():
 
         now = time.time()
 
-        for msg_id, (
-            queue_name,
-            message,
-            delivered_at
-        ) in list(in_flight.items()):
+        with state_lock:
+            for msg_id, (
+                queue_name,
+                message,
+                delivered_at
+            ) in list(in_flight.items()):
 
-            if now - delivered_at > ACK_TIMEOUT:
-                del in_flight[msg_id]
+                if now - delivered_at > ACK_TIMEOUT:
+                    del in_flight[msg_id]
 
-                if not message_exists(msg_id):
-                    queues[queue_name].appendleft(message)
+                    if not message_exists(msg_id):
+                        queues[queue_name].appendleft(message)
 
-                print(f"Redelivering message {msg_id}")
+                    print(f"Redelivering message {msg_id}")
 
 
 @app.on_event("startup")
 async def start_checker():
+    init_storage()
     asyncio.create_task(redelivery_checker())

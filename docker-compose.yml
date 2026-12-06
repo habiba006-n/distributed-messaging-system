@@ -1,10 +1,12 @@
-
 services:
   broker1:
     build: .
     command: uvicorn main:app --host 0.0.0.0 --port 8000
     environment:
       - PEERS=http://broker2:8000,http://broker3:8000
+      - DB_PATH=/data/broker.db
+    volumes:
+      - broker1-data:/data
     ports:
       - "8001:8000"
 
@@ -13,6 +15,9 @@ services:
     command: uvicorn main:app --host 0.0.0.0 --port 8000
     environment:
       - PEERS=http://broker1:8000,http://broker3:8000
+      - DB_PATH=/data/broker.db
+    volumes:
+      - broker2-data:/data
     ports:
       - "8002:8000"
 
@@ -21,8 +26,25 @@ services:
     command: uvicorn main:app --host 0.0.0.0 --port 8000
     environment:
       - PEERS=http://broker1:8000,http://broker2:8000
+      - DB_PATH=/data/broker.db
+    volumes:
+      - broker3-data:/data
     ports:
       - "8003:8000"
+
+  # Only used for measurements: same code and same storage as the other
+  # brokers, but with NO peers, so it shows the cost of replication.
+  # Start it with:  docker compose --profile bench up -d broker-solo
+  broker-solo:
+    build: .
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    environment:
+      - DB_PATH=/data/broker.db
+    volumes:
+      - solo-data:/data
+    ports:
+      - "8004:8000"
+    profiles: ["bench"]
 
   producer:
     build: .
@@ -88,3 +110,7 @@ services:
 volumes:
   pgdata:
   uploaded_files:
+  broker1-data:
+  broker2-data:
+  broker3-data:
+  solo-data:

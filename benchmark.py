@@ -5,17 +5,34 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-BROKER = "http://localhost:8001"
+# Usage:
+#   python benchmark.py                          -> broker1 (replicated)
+#   python benchmark.py http://localhost:8004    -> broker-solo (no replication)
+BROKER = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8001"
 TOTAL_MESSAGES = 1000
+QUEUE = "bench"
 
 
 def send_one(i):
     start = time.perf_counter()
     r = requests.post(
-        f"{BROKER}/queues/bench/messages", json={"body": f"msg {i}"}
+        f"{BROKER}/queues/{QUEUE}/messages", json={"body": f"msg {i}"}
     )
     r.raise_for_status()
     return (time.perf_counter() - start) * 1000  # milliseconds
+
+
+def drain():
+    """Consume and acknowledge every benchmark message, so the next run
+    starts from an empty queue (this part is not measured)."""
+    count = 0
+    while True:
+        r = requests.get(f"{BROKER}/queues/{QUEUE}/messages")
+        if r.status_code != 200:
+            break
+        requests.post(f"{BROKER}/messages/{r.json()['id']}/ack")
+        count += 1
+    return count
 
 
 def run(num_producers):
@@ -34,4 +51,6 @@ def run(num_producers):
 
 if __name__ == "__main__":
     print(f"Sending {TOTAL_MESSAGES} messages to {BROKER}")
-    results = [run(n) for n in (1, 5, 10)]
+    for n in (1, 5, 10):
+        run(n)
+        drain()
