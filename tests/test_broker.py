@@ -140,3 +140,25 @@ def test_unacked_message_comes_back_after_restart(tmp_path):
         assert r.json()["body"] == "unfinished"
     finally:
         release_db()
+
+
+# ----------------------------------------------------------------------
+# Snapshot (used to compare the brokers)
+# ----------------------------------------------------------------------
+
+def test_snapshot_lists_pending_messages_with_a_fingerprint():
+    client.post("/queues/q1/messages", json={"body": "a", "id": "m1"})
+    client.post("/queues/q1/messages", json={"body": "b", "id": "m2"})
+    client.get("/queues/q1/messages")  # m1 is now in flight but still pending
+
+    pending = client.get("/snapshot").json()["pending"]
+
+    assert set(pending["q1"]) == {"m1", "m2"}
+    assert pending["q1"]["m1"] != pending["q1"]["m2"]  # different bodies
+
+
+def test_snapshot_forgets_acknowledged_messages():
+    client.post("/queues/q1/messages", json={"body": "a", "id": "m1"})
+    client.post("/messages/m1/ack", params={"replicate": "false"})
+
+    assert client.get("/snapshot").json()["pending"] == {}

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import sqlite3
 import threading
@@ -237,6 +238,29 @@ def stats():
             "in_flight": len(in_flight),
             "persistent": db_conn is not None
         }
+
+
+def digest(body):
+    """Short fingerprint of a message body, used to compare the brokers."""
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+
+
+@app.get("/snapshot")
+def snapshot():
+    """Read-only view used to check that the brokers hold the same messages:
+    for each queue, the id and a fingerprint of every message still pending
+    (waiting in the queue, or delivered but not acknowledged yet)."""
+    pending = {}
+
+    with state_lock:
+        for queue_name, queue in queues.items():
+            for msg in queue:
+                pending.setdefault(queue_name, {})[msg["id"]] = digest(msg["body"])
+
+        for queue_name, message, _delivered_at in in_flight.values():
+            pending.setdefault(queue_name, {})[message["id"]] = digest(message["body"])
+
+    return {"pending": pending}
 
 
 async def redelivery_checker():

@@ -7,6 +7,7 @@ import uuid
 import pytest
 import requests
 
+import consistency_check
 from helpers import BROKER, BROKERS, ROOT, drain_queue, recv_until
 
 pytestmark = pytest.mark.usefixtures("stack")
@@ -144,4 +145,59 @@ def test_messages_survive_a_broker_restart():
         assert stats["queues"].get(queue) == 1
 
     finally:
+        drain_queue(queue)
+
+
+# ------------------------------------------------------------------
+# Consistency verification
+# ------------------------------------------------------------------
+
+def test_brokers_hold_identical_messages_after_replication():
+    queue = new_queue("consistency")
+
+    try:
+        for i in range(10):
+            source = BROKERS[i % len(BROKERS)]
+            r = requests.post(
+                f"{source}/queues/{queue}/messages",
+                json={"body": f"message {i}"},
+                timeout=10,
+            )
+            assert r.status_code == 200
+
+        report = consistency_check.verify(only_queues=[queue])
+
+        assert report["consistent"] is True
+        assert report["identical"] == 10
+
+    finally:
+        drain_queue(queue)
+
+
+@needs_docker
+def test_a_broker_that_missed_messages_is_detected():
+    queue = new_queue("diverge")
+
+    try:
+        assert compose("stop", "broker3").returncode == 0
+
+        for i in range(5):
+            requests.post(
+                f"{BROKERS[0]}/queues/{queue}/messages",
+                json={"body": f"missed {i}"},
+                timeout=10,
+            )
+
+        assert compose("start", "broker3").returncode == 0
+        wait_for_broker(BROKERS[2])
+
+        report = consistency_check.verify(only_queues=[queue], attempts=2, delay=1)
+
+        assert report["consistent"] is False
+        assert len(report["missing"]) == 5
+        assert all(item["missing_on"] == ["broker3"] for item in report["missing"])
+
+    finally:
+        compose("start", "broker3")
+        wait_for_broker(BROKERS[2])
         drain_queue(queue)

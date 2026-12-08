@@ -6,7 +6,7 @@ import requests
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
-from helpers import GATEWAY, GATEWAY_WS, recv_until
+from helpers import BROKER, GATEWAY, GATEWAY_WS, recv_until
 
 pytestmark = pytest.mark.usefixtures("stack")
 
@@ -476,3 +476,48 @@ def test_attachment_of_a_deleted_message_is_gone(make_user):
         timeout=10,
     )
     assert gone.status_code == 410
+
+
+# ------------------------------------------------------------------
+# Duplicate protection
+# ------------------------------------------------------------------
+
+def test_a_duplicate_of_a_delivered_message_is_not_delivered_again(make_user, open_ws):
+    alice, bob = make_user(), make_user()
+    ws_a, ws_b = open_ws(alice), open_ws(bob)
+
+    sent = send_and_confirm(ws_a, bob.name, "only once please")
+    got = recv_until(ws_b, is_type("message"))
+
+    # Bob's application confirms the reception (status DELIVERED).
+    ws_b.send(json.dumps({"type": "delivery_ack", "id": got["id"]}))
+    recv_until(
+        ws_a,
+        lambda d: d.get("type") == "message_status"
+        and d.get("status") == "DELIVERED",
+    )
+
+    # The same message shows up again in Bob's mailbox: a retry, or a stale
+    # copy on a broker that missed the acknowledgement.
+    duplicate = {
+        "id": sent["id"],
+        "from": alice.name,
+        "to": bob.name,
+        "text": "only once please",
+        "ts": got["ts"],
+        "status": "SENT",
+    }
+    r = requests.post(
+        f"{BROKER}/queues/inbox-{bob.name}/messages",
+        json={"body": json.dumps(duplicate)},
+        timeout=10,
+    )
+    assert r.status_code == 200
+
+    # It must be dropped, not pushed to Bob a second time...
+    with pytest.raises(AssertionError):
+        recv_until(ws_b, is_type("message"), timeout=3)
+
+    # ...and it must be removed from the broker.
+    stats = requests.get(f"{BROKER}/stats", timeout=10).json()
+    assert stats["queues"].get(f"inbox-{bob.name}", 0) == 0

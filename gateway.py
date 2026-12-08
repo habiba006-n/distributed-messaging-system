@@ -924,6 +924,36 @@ def db_message_hidden_for(mid, username):
         conn.close()
 
 
+def db_message_already_delivered(mid, recipient):
+    """
+    True if the recipient's application already confirmed this message
+    (status DELIVERED or READ). A copy of such a message found in a queue
+    is only a duplicate (a retry, or a stale copy on a broker).
+    """
+
+    conn = get_db()
+
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT status
+                    FROM messages
+                    WHERE id = %s
+                      AND recipient = %s
+                    """,
+                    (mid, recipient)
+                )
+
+                row = cur.fetchone()
+
+                return bool(row) and row[0] in ("DELIVERED", "READ")
+
+    finally:
+        conn.close()
+
+
 def delete_stored_file(stored_name):
     """Remove an uploaded file from disk (name comes from the database)."""
 
@@ -1956,6 +1986,18 @@ async def pusher(ws, username):
                 str(queued_id),
                 username
             ):
+                await client.post(ack_url)
+                continue
+
+            # Never deliver a message that the recipient already confirmed:
+            # a second copy in the queue is only a duplicate (a retry of the
+            # outbox, or a stale copy on a broker that missed an ack).
+            if queued_id and await asyncio.to_thread(
+                db_message_already_delivered,
+                str(queued_id),
+                username
+            ):
+                print(f"Dropping duplicate of message {queued_id}")
                 await client.post(ack_url)
                 continue
 
