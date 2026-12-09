@@ -81,7 +81,8 @@ Un système de messagerie distribué en deux couches :
 - **Sécurité** : les droits (blocage, suppression, accès aux fichiers) sont vérifiés **côté
   serveur** ; les requêtes SQL sont paramétrées ; les mots de passe sont stockés hachés
   (PBKDF2-HMAC-SHA256, 100 000 itérations, sel aléatoire) ; le navigateur affiche les textes
-  avec `textContent`, jamais en HTML.
+  avec `textContent`, jamais en HTML. Les mesures, leurs tests et les limites sont détaillés
+  dans [`SECURITY.md`](SECURITY.md).
 
 ## 2. Prérequis
 
@@ -105,7 +106,7 @@ lancement télécharge les images, ce qui peut prendre quelques minutes.
 | Quoi | Où |
 |---|---|
 | **Application de chat** | ouvrir `frontend/index.html` dans le navigateur |
-| **Tableau de bord des brokers** | ouvrir `dashboard.html` dans le navigateur |
+| **Tableau de bord de supervision** | ouvrir `dashboard.html` dans le navigateur |
 | API des brokers | http://localhost:8001/docs (8002, 8003 de même) |
 | API des utilisateurs | http://localhost:9000/docs |
 | API de la gateway | http://localhost:9100/docs |
@@ -176,6 +177,22 @@ Observer `dashboard.html` pendant ces manipulations. Remettre en marche : `docke
 | Gateway arrêtée | `docker compose stop gateway` | Le navigateur affiche « Reconnecting... » et se reconnecte seul au redémarrage |
 | Service users arrêté | `docker compose stop users` | Connexion, inscription et nouvelles connexions au chat impossibles |
 | PostgreSQL arrêté | `docker compose stop postgres` | Les nouveaux messages ne peuvent plus être enregistrés (affichés « not delivered ») ; comptes et historique indisponibles. Non couvert par un test automatique |
+
+### Tableau de bord de supervision
+
+Ouvrir `dashboard.html` dans le navigateur (le système doit tourner). La page interroge
+directement les services toutes les 2 secondes et affiche :
+
+- l'état de la gateway, du service users et de PostgreSQL (déduit : le service users lit la
+  base à chaque appel de `/users`) ;
+- pour chaque broker : temps de réponse, messages en attente, messages en cours de traitement,
+  stockage durable et files les plus remplies ;
+- la cohérence entre les brokers (la même comparaison que `consistency_check.py`, un écart
+  n'étant signalé que s'il persiste à deux relevés consécutifs) ;
+- un journal des événements (« broker1 ne répond plus », « broker1 est de nouveau disponible »,
+  « Incohérence détectée »...).
+
+C'est l'écran à montrer pendant les scénarios de panne ci-dessus.
 
 ### Vérification de la cohérence entre brokers
 
@@ -269,7 +286,7 @@ d'un assistant d'IA (Claude, Anthropic). Le code a été relu, testé et expliqu
 ├── producer.py           démonstration : producteur
 ├── consumer.py           démonstration : consommateur
 ├── frontend/index.html   application de chat
-├── dashboard.html        tableau de bord des brokers
+├── dashboard.html        tableau de supervision (services, brokers, cohérence, journal)
 ├── benchmark.py          mesures de performance
 ├── consistency_check.py  vérification de la cohérence entre brokers
 ├── failover_test.py      mesure du basculement
@@ -277,6 +294,7 @@ d'un assistant d'IA (Claude, Anthropic). Le code a été relu, testé et expliqu
 ├── Dockerfile
 ├── requirements.txt
 ├── pytest.ini
+├── SECURITY.md           sécurité : mesures en place, tests et limites
 ├── tests/                73 tests (voir section 4)
 └── results/              résultats expérimentaux (mesures, figure, résultat des tests)
 ```
