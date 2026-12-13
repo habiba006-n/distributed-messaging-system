@@ -1,0 +1,2984 @@
+<!DOCTYPE html>
+<html lang="fr" data-palette="indigo">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relais</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cpath%20d%3D%22M16%206h32a12%2012%200%200%201%2012%2012v20a12%2012%200%200%201-12%2012H30L17%2060V50h-1A12%2012%200%200%201%204%2038V18A12%2012%200%200%201%2016%206z%22%20fill%3D%22%234f46e5%22%2F%3E%3Cg%20stroke%3D%22%23ffffff%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%3E%3Cline%20x1%3D%2221%22%20y1%3D%2227%22%20x2%3D%2242%22%20y2%3D%2221%22%2F%3E%3Cline%20x1%3D%2242%22%20y1%3D%2221%22%20x2%3D%2237%22%20y2%3D%2239%22%2F%3E%3Cline%20x1%3D%2237%22%20y1%3D%2239%22%20x2%3D%2221%22%20y2%3D%2227%22%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D%2221%22%20cy%3D%2227%22%20r%3D%224.6%22%20fill%3D%22%23ffffff%22%2F%3E%3Ccircle%20cx%3D%2242%22%20cy%3D%2221%22%20r%3D%224.6%22%20fill%3D%22%23ffffff%22%2F%3E%3Ccircle%20cx%3D%2237%22%20cy%3D%2239%22%20r%3D%224.6%22%20fill%3D%22%23ff7a59%22%2F%3E%3C%2Fsvg%3E">
+
+  <style>
+/* =====================================================================
+   Design system: palettes (data-palette) + light/dark (data-theme)
+   ===================================================================== */
+
+:root {
+  --primary: #4f46e5;
+  --primary2: #7c3aed;
+  --accent: #ff7a59;
+  --glow: rgba(79, 70, 229, .22);
+  --side-bg: #1b1b3a;
+
+  --bg: #f4f5fb;
+  --surface: #ffffff;
+  --surface2: #eef0f8;
+  --text: #1b1d2e;
+  --muted: #6b7090;
+  --line: #e3e6f2;
+  --dot: #d6d9ec;
+  --ok: #1fa971;
+  --bad: #d64545;
+  --bad-bg: #fdecec;
+  --shadow: 0 12px 34px rgba(30, 30, 70, .14);
+
+  --side-text: #eceeff;
+  --side-muted: #a9acd9;
+  --side-hover: rgba(255, 255, 255, .07);
+  --side-active: rgba(255, 255, 255, .15);
+}
+
+html[data-palette="ocean"] {
+  --primary: #0891b2;
+  --primary2: #2563eb;
+  --accent: #f59e0b;
+  --glow: rgba(8, 145, 178, .22);
+  --side-bg: #0b2a3a;
+  --bg: #f0f7fa;
+  --surface2: #e8f1f6;
+  --line: #dbe8ef;
+  --dot: #cfe0ea;
+}
+
+html[data-palette="prune"] {
+  --primary: #7c3aed;
+  --primary2: #db2777;
+  --accent: #10b981;
+  --glow: rgba(124, 58, 237, .22);
+  --side-bg: #2a1245;
+  --bg: #f8f4fc;
+  --surface2: #f0e9f8;
+  --line: #e8dff2;
+  --dot: #ddd0ec;
+}
+
+html[data-theme="dark"] {
+  --bg: #12131f;
+  --surface: #1c1e2e;
+  --surface2: #25283b;
+  --text: #eceefa;
+  --muted: #9aa0c0;
+  --line: #2f3350;
+  --dot: #262a41;
+  --bad-bg: #3a1f26;
+  --shadow: 0 12px 34px rgba(0, 0, 0, .55);
+  --side-bg: #0c0d18;
+}
+
+/* ===================================================================== */
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hidden { display: none !important; }
+
+.icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+button { font-family: inherit; }
+
+/* ---------------------------------------------------------------------
+   1. Landing page
+   --------------------------------------------------------------------- */
+
+.landing {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  overflow: hidden;
+  background:
+    radial-gradient(900px 520px at 50% 18%, var(--glow), transparent 70%),
+    var(--bg);
+}
+
+.landing-net {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.landing-net line { stroke: var(--line); stroke-width: 1.5; }
+.landing-net circle { fill: var(--line); animation: twinkle 4s ease-in-out infinite; }
+.landing-net circle:nth-of-type(2n) { animation-delay: 1.2s; }
+.landing-net circle:nth-of-type(3n) { animation-delay: 2.4s; }
+
+.landing-inner { position: relative; z-index: 1; max-width: 560px; }
+
+.logo-big svg {
+  width: clamp(150px, 26vw, 210px);
+  height: auto;
+  filter: drop-shadow(0 14px 22px var(--glow));
+  animation: float 5s ease-in-out infinite;
+}
+
+.landing-name {
+  margin: 18px 0 6px;
+  font-size: clamp(38px, 7vw, 58px);
+  font-weight: 800;
+  letter-spacing: -.02em;
+  background: linear-gradient(135deg, var(--primary), var(--primary2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.landing-tag {
+  margin: 0 0 30px;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.cta {
+  padding: 15px 52px;
+  font-size: 19px;
+  font-weight: 700;
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  background: linear-gradient(135deg, var(--primary), var(--primary2));
+  box-shadow: 0 12px 26px var(--glow);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+
+.cta:hover { transform: translateY(-2px); box-shadow: 0 16px 30px var(--glow); }
+.cta:active { transform: translateY(0); }
+
+.landing-foot { margin: 34px 0 0; font-size: 13px; color: var(--muted); }
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-9px); }
+}
+
+@keyframes twinkle {
+  0%, 100% { opacity: .35; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-big svg, .landing-net circle { animation: none; }
+}
+
+/* ---------------------------------------------------------------------
+   2. Sign in / sign up
+   --------------------------------------------------------------------- */
+
+.box {
+  position: relative;
+  width: 410px;
+  max-width: 92vw;
+  padding: 30px 30px 26px;
+  background: var(--surface);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+}
+
+.back {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.back:hover { background: var(--surface2); color: var(--text); }
+
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 18px 0 10px;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -.01em;
+}
+
+.brand svg { width: 44px; height: 44px; }
+
+.auth-title { margin: 6px 0 2px; text-align: center; font-size: 20px; }
+.sub { margin: 0 0 14px; text-align: center; font-size: 13.5px; color: var(--muted); }
+
+.tabs {
+  display: flex;
+  padding: 4px;
+  margin: 10px 0 6px;
+  background: var(--surface2);
+  border-radius: 13px;
+}
+
+.tab {
+  flex: 1;
+  padding: 10px 8px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab.active {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .15);
+}
+
+label { display: block; margin: 14px 0 5px; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+#auth-form input,
+#file-caption {
+  width: 100%;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+}
+
+#auth-form input:focus,
+#file-caption:focus,
+.composer input#text:focus,
+.search input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--glow);
+}
+
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 84px; }
+
+.pw-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  padding: 6px 8px;
+  border: none;
+  background: none;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button.main-btn {
+  width: 100%;
+  margin-top: 22px;
+  padding: 13px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--primary), var(--primary2));
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 18px var(--glow);
+}
+
+button.main-btn:disabled { opacity: .6; cursor: wait; }
+
+.msg {
+  display: none;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.msg.error { display: block; background: var(--bad-bg); color: var(--bad); }
+
+/* ---------------------------------------------------------------------
+   3. Chat
+   --------------------------------------------------------------------- */
+
+#chat-view {
+  display: flex;
+  width: 1060px;
+  max-width: 98vw;
+  height: 680px;
+  max-height: 96vh;
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+}
+
+/* --- sidebar --- */
+
+.side {
+  display: flex;
+  flex-direction: column;
+  width: 292px;
+  flex: 0 0 292px;
+  background: var(--side-bg);
+  color: var(--side-text);
+}
+
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 18px 8px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -.01em;
+}
+
+.side-brand svg { width: 36px; height: 36px; }
+
+.side-me {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 8px 14px 12px;
+  padding: 10px 12px;
+  background: var(--side-hover);
+  border-radius: 16px;
+}
+
+.me-text { min-width: 0; }
+.side-username { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.status { margin-top: 2px; font-size: 12px; color: var(--side-muted); }
+.status.on::before { content: "\25CF  "; color: #4ade80; }
+.status.off::before { content: "\25CF  "; color: #fb7185; }
+
+.search { margin: 0 14px 8px; }
+
+.search input {
+  width: 100%;
+  padding: 10px 13px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .09);
+  color: var(--side-text);
+  font-size: 14px;
+}
+
+.search input::placeholder { color: var(--side-muted); }
+
+.contacts { flex: 1; overflow-y: auto; padding: 2px 8px; }
+
+.contact {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 2px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  color: var(--side-text);
+  cursor: pointer;
+}
+
+.contact:hover { background: var(--side-hover); }
+.contact.active { background: var(--side-active); }
+.contact-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+
+.badge {
+  min-width: 22px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: hsl(var(--h, 235) 55% 48%);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.side-foot {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+}
+
+.foot-btn {
+  flex: 1;
+  padding: 9px 8px;
+  border: none;
+  border-radius: 11px;
+  background: var(--side-hover);
+  color: var(--side-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.foot-btn:hover { background: var(--side-active); }
+
+/* --- conversation --- */
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg);
+}
+
+.main-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 70px;
+  padding: 12px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.chat-header-info { flex: 1; min-width: 0; }
+#chat-title { font-size: 17px; font-weight: 700; }
+
+.chat-presence { margin-top: 2px; font-size: 12px; color: var(--muted); }
+.chat-presence.on::before { content: "\25CF  "; color: #22c55e; }
+.chat-presence.off::before { content: "\25CF  "; color: #9aa0b4; }
+
+.chat-block-status { margin-top: 3px; font-size: 12px; color: var(--bad); }
+
+.chat-menu-container { position: relative; }
+
+.chat-menu-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chat-menu-btn:hover { background: var(--surface2); color: var(--text); }
+
+.chat-menu {
+  position: absolute;
+  top: 44px;
+  right: 0;
+  z-index: 100;
+  width: 170px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.chat-menu button,
+.message-menu button {
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  background: transparent;
+  color: var(--bad);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-menu button:hover,
+.message-menu button:hover { background: var(--surface2); }
+
+.messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px 22px;
+  overflow-y: auto;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--dot) 1.3px, transparent 1.3px);
+  background-size: 26px 26px;
+}
+
+.empty {
+  margin: auto;
+  max-width: 320px;
+  text-align: center;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.empty::before {
+  content: "";
+  display: block;
+  width: 92px;
+  height: 92px;
+  margin: 0 auto 14px;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cpath%20d%3D%22M16%206h32a12%2012%200%200%201%2012%2012v20a12%2012%200%200%201-12%2012H30L17%2060V50h-1A12%2012%200%200%201%204%2038V18A12%2012%200%200%201%2016%206z%22%20fill%3D%22%236366f1%22%2F%3E%3Cg%20stroke%3D%22%23ffffff%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%3E%3Cline%20x1%3D%2221%22%20y1%3D%2227%22%20x2%3D%2242%22%20y2%3D%2221%22%2F%3E%3Cline%20x1%3D%2242%22%20y1%3D%2221%22%20x2%3D%2237%22%20y2%3D%2239%22%2F%3E%3Cline%20x1%3D%2237%22%20y1%3D%2239%22%20x2%3D%2221%22%20y2%3D%2227%22%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D%2221%22%20cy%3D%2227%22%20r%3D%224.6%22%20fill%3D%22%23ffffff%22%2F%3E%3Ccircle%20cx%3D%2242%22%20cy%3D%2221%22%20r%3D%224.6%22%20fill%3D%22%23ffffff%22%2F%3E%3Ccircle%20cx%3D%2237%22%20cy%3D%2239%22%20r%3D%224.6%22%20fill%3D%22%23ff7a59%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+  opacity: .45;
+}
+
+/* date separators */
+
+.date-separator {
+  align-self: center;
+  margin: 10px 0 4px;
+  padding: 4px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  user-select: none;
+}
+
+/* bubbles */
+
+.bubble {
+  position: relative;
+  max-width: 68%;
+  padding: 9px 14px 7px;
+  border-radius: 18px;
+  font-size: 14.5px;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+
+.bubble.me {
+  align-self: flex-end;
+  background: linear-gradient(135deg, var(--primary), var(--primary2));
+  color: #fff;
+  border-bottom-right-radius: 5px;
+  box-shadow: 0 4px 12px var(--glow);
+}
+
+.bubble.them {
+  align-self: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-bottom-left-radius: 5px;
+}
+
+.bubble.failed {
+  background: var(--bad-bg);
+  border: 1px solid var(--bad);
+  color: var(--bad);
+  box-shadow: none;
+}
+
+.bubble.deleted {
+  background: transparent;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.deleted-note { font-style: italic; }
+
+.time {
+  margin-top: 3px;
+  font-size: 11px;
+  text-align: right;
+  color: var(--muted);
+}
+
+.bubble.me .time { color: rgba(255, 255, 255, .82); }
+.bubble.failed .time, .bubble.deleted .time { color: inherit; }
+
+/* delivery indicator: ring (sent) -> half (delivered) -> filled (read) */
+
+.message-status {
+  display: inline-block;
+  position: relative;
+  top: -1px;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  margin-left: 7px;
+  border: 1.7px solid currentColor;
+  border-radius: 50%;
+  vertical-align: middle;
+  font-size: 0;
+  letter-spacing: 0;
+}
+
+.message-status.delivered { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+
+.message-status.read {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.bubble-menu-btn {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, .22);
+  color: #fff;
+  font-size: 12px;
+  line-height: 20px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .15s;
+}
+
+.bubble.them .bubble-menu-btn { background: var(--surface2); color: var(--muted); }
+.bubble:hover .bubble-menu-btn, .bubble-menu-btn:focus { opacity: 1; }
+
+@media (hover: none) { .bubble-menu-btn { opacity: .6; } }
+
+/* attachments */
+
+.file-message { margin-top: 6px; }
+
+.attachment-image {
+  display: block;
+  max-width: 100%;
+  max-height: 230px;
+  margin-top: 5px;
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+.attachment-link {
+  display: inline-block;
+  margin-top: 4px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.bubble.them .attachment-link { color: var(--primary); }
+
+.attachment-info { margin-top: 3px; font-size: 12px; opacity: .8; }
+
+/* message context menu */
+
+.message-menu {
+  position: fixed;
+  z-index: 1100;
+  width: 196px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+/* composer */
+
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 18px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.composer input#text {
+  flex: 1;
+  min-width: 0;
+  padding: 13px 18px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+}
+
+.composer button {
+  height: 44px;
+  border: none;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.composer .attach-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+  background: var(--surface2);
+  color: var(--muted);
+}
+
+.composer .attach-btn:hover { color: var(--primary); }
+.composer .attach-btn:disabled { opacity: .6; cursor: wait; }
+
+.composer #send-btn {
+  padding: 0 24px;
+  background: linear-gradient(135deg, var(--primary), var(--primary2));
+  color: #fff;
+  box-shadow: 0 6px 14px var(--glow);
+}
+
+/* attachment preview dialog */
+
+#attachment-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 15px;
+  background: rgba(10, 10, 30, .58);
+}
+
+.preview-dialog {
+  width: 460px;
+  max-width: 95vw;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 20px;
+  background: var(--surface);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+}
+
+.preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.preview-header button {
+  padding: 2px 8px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+#preview-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 130px;
+  margin-bottom: 14px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+  text-align: center;
+  background: var(--surface2);
+  border-radius: 14px;
+}
+
+#preview-content img { max-width: 100%; max-height: 350px; border-radius: 10px; object-fit: contain; }
+.preview-file-icon { font-size: 60px; }
+.preview-filename { font-weight: 700; word-break: break-word; }
+
+#file-caption { margin-bottom: 12px; }
+
+#send-file-btn {
+  width: 100%;
+  padding: 12px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--primary), var(--primary2));
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#send-file-btn:disabled { opacity: .6; cursor: wait; }
+
+/* ---------------------------------------------------------------------
+   4. Small screens
+   --------------------------------------------------------------------- */
+
+@media (max-width: 720px) {
+  #chat-view { width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; border-radius: 0; }
+  .side { width: 112px; flex-basis: 112px; }
+  .side-brand .app-name, .me-text, .search { display: none; }
+  .side-brand { justify-content: center; padding-left: 0; padding-right: 0; }
+  .side-me { justify-content: center; padding: 8px; }
+  .contact { justify-content: center; position: relative; }
+  .contact-name { display: none; }
+  .contact .badge { position: absolute; top: 2px; right: 8px; }
+  .side-foot { flex-direction: column; }
+  .bubble { max-width: 88%; }
+  .composer { gap: 6px; padding: 10px; }
+  .composer #send-btn { padding: 0 14px; }
+}
+
+  </style>
+</head>
+
+<body>
+<!-- ===== 1. Landing page ===== -->
+<section id="landing-view" class="landing">
+  <svg class="landing-net" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <line x1="120" y1="150" x2="270" y2="430"/>
+    <line x1="270" y1="430" x2="160" y2="610"/>
+    <line x1="270" y1="430" x2="520" y2="330"/>
+    <line x1="520" y1="330" x2="440" y2="90"/>
+    <line x1="520" y1="330" x2="760" y2="170"/>
+    <line x1="760" y1="170" x2="900" y2="400"/>
+    <line x1="520" y1="330" x2="720" y2="610"/>
+    <line x1="900" y1="400" x2="720" y2="610"/>
+    <line x1="160" y1="610" x2="440" y2="640"/>
+    <line x1="440" y1="640" x2="720" y2="610"/>
+    <circle cx="120" cy="150" r="6"/>
+    <circle cx="270" cy="430" r="8"/>
+    <circle cx="160" cy="610" r="5"/>
+    <circle cx="520" cy="330" r="9"/>
+    <circle cx="440" cy="90" r="5"/>
+    <circle cx="760" cy="170" r="7"/>
+    <circle cx="900" cy="400" r="6"/>
+    <circle cx="720" cy="610" r="8"/>
+    <circle cx="440" cy="640" r="5"/>
+  </svg>
+
+  <div class="landing-inner">
+    <div class="logo-big"><svg viewBox="0 0 64 64" width="210" height="210" role="img" aria-label="Logo"><defs><linearGradient id="lgbig" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--primary)"/><stop offset="1" style="stop-color:var(--primary2)"/></linearGradient></defs><path d="M16 6h32a12 12 0 0 1 12 12v20a12 12 0 0 1-12 12H30L17 60V50h-1A12 12 0 0 1 4 38V18A12 12 0 0 1 16 6z" fill="url(#lgbig)"/><g stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".92"><line x1="21" y1="27" x2="42" y2="21"/><line x1="42" y1="21" x2="37" y2="39"/><line x1="37" y1="39" x2="21" y2="27"/></g><circle cx="21" cy="27" r="4.6" fill="#fff"/><circle cx="42" cy="21" r="4.6" fill="#fff"/><circle cx="37" cy="39" r="4.6" style="fill:var(--accent)"/></svg></div>
+    <h1 class="landing-name app-name">Relais</h1>
+    <p class="landing-tag">Vos messages arrivent toujours, même si un serveur tombe.</p>
+    <button id="start-btn" class="cta" type="button">Commencer</button>
+    <p class="landing-foot">Projet Systèmes Répartis et Distribués · 2026</p>
+  </div>
+</section>
+
+<!-- ===== 2. Sign in / sign up ===== -->
+<section class="box hidden" id="auth-view">
+  <button type="button" id="back-btn" class="back">&larr; Retour</button>
+
+  <div class="brand"><svg viewBox="0 0 64 64" width="44" height="44" role="img" aria-label="Logo"><defs><linearGradient id="lgsmall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--primary)"/><stop offset="1" style="stop-color:var(--primary2)"/></linearGradient></defs><path d="M16 6h32a12 12 0 0 1 12 12v20a12 12 0 0 1-12 12H30L17 60V50h-1A12 12 0 0 1 4 38V18A12 12 0 0 1 16 6z" fill="url(#lgsmall)"/><g stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".92"><line x1="21" y1="27" x2="42" y2="21"/><line x1="42" y1="21" x2="37" y2="39"/><line x1="37" y1="39" x2="21" y2="27"/></g><circle cx="21" cy="27" r="4.6" fill="#fff"/><circle cx="42" cy="21" r="4.6" fill="#fff"/><circle cx="37" cy="39" r="4.6" style="fill:var(--accent)"/></svg><span class="app-name">Relais</span></div>
+  <h2 class="auth-title">Bienvenue</h2>
+  <p class="sub">Connectez-vous ou créez un compte pour discuter.</p>
+
+  <div class="tabs">
+    <button class="tab active" id="tab-login" type="button">Se connecter</button>
+    <button class="tab" id="tab-register" type="button">Créer un compte</button>
+  </div>
+
+  <form id="auth-form">
+    <label for="username">Nom d'utilisateur</label>
+    <input id="username" autocomplete="username" required>
+
+    <label for="password">Mot de passe</label>
+    <div class="pw-wrap">
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button type="button" id="pw-toggle" class="pw-toggle">Afficher</button>
+    </div>
+
+    <button class="main-btn" id="submit-btn" type="submit">Se connecter</button>
+  </form>
+
+  <div class="msg" id="msg"></div>
+</section>
+
+<!-- ===== 3. Chat ===== -->
+<div id="chat-view" class="hidden">
+
+  <aside class="side">
+    <div class="side-brand"><svg viewBox="0 0 64 64" width="36" height="36" role="img" aria-label="Logo"><defs><linearGradient id="lgside" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--primary)"/><stop offset="1" style="stop-color:var(--primary2)"/></linearGradient></defs><path d="M16 6h32a12 12 0 0 1 12 12v20a12 12 0 0 1-12 12H30L17 60V50h-1A12 12 0 0 1 4 38V18A12 12 0 0 1 16 6z" fill="url(#lgside)"/><g stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".92"><line x1="21" y1="27" x2="42" y2="21"/><line x1="42" y1="21" x2="37" y2="39"/><line x1="37" y1="39" x2="21" y2="27"/></g><circle cx="21" cy="27" r="4.6" fill="#fff"/><circle cx="42" cy="21" r="4.6" fill="#fff"/><circle cx="37" cy="39" r="4.6" style="fill:var(--accent)"/></svg><span class="app-name">Relais</span></div>
+
+    <div class="side-me">
+      <span class="avatar" id="me-avatar"></span>
+      <div class="me-text">
+        <div class="side-username" id="me-name"></div>
+        <div class="status off" id="status">Connexion...</div>
+      </div>
+    </div>
+
+    <div class="search">
+      <input id="contact-search" type="search" placeholder="Rechercher un contact" autocomplete="off">
+    </div>
+
+    <div class="contacts" id="contacts"></div>
+
+    <div class="side-foot">
+      <button id="theme-btn" type="button" class="foot-btn">Mode sombre</button>
+      <button id="logout-btn" type="button" class="foot-btn">Quitter</button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="main-head">
+      <span class="avatar head-avatar hidden" id="head-avatar"></span>
+
+      <div class="chat-header-info">
+        <div id="chat-title">Choisissez un contact</div>
+        <div id="chat-presence" class="chat-presence hidden"></div>
+        <div id="chat-block-status" class="chat-block-status hidden"></div>
+      </div>
+
+      <div class="chat-menu-container">
+        <button type="button" id="chat-menu-btn" class="chat-menu-btn hidden"
+          title="Plus d'options" aria-label="Plus d'options">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/></svg>
+        </button>
+        <div id="chat-menu" class="chat-menu hidden">
+          <button type="button" id="block-action-btn">Bloquer</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="messages" id="messages">
+      <div class="empty">Choisissez un contact dans la liste pour commencer à discuter.</div>
+    </div>
+
+    <form class="composer hidden" id="composer">
+      <button type="button" class="attach-btn" id="attach-btn"
+        title="Joindre un fichier" aria-label="Joindre un fichier">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M21.4 11.1l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>
+      </button>
+
+      <input type="file" id="file-input" class="hidden"
+        accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv">
+
+      <input id="text" placeholder="Écrivez un message" autocomplete="off">
+
+      <button type="submit" id="send-btn">Envoyer</button>
+    </form>
+  </div>
+</div>
+
+<!-- ===== Message context menu ===== -->
+<div id="message-menu" class="message-menu hidden">
+  <button type="button" id="delete-me-btn">Supprimer pour moi</button>
+  <button type="button" id="delete-everyone-btn">Supprimer pour tous</button>
+</div>
+
+<!-- ===== Attachment preview dialog ===== -->
+<div id="attachment-preview" class="hidden">
+  <div class="preview-dialog">
+    <div class="preview-header">
+      <span>Aperçu de la pièce jointe</span>
+      <button type="button" id="close-preview" title="Annuler">&#x2715;</button>
+    </div>
+
+    <div id="preview-content"></div>
+
+    <input type="text" id="file-caption" placeholder="Ajouter une légende..." autocomplete="off">
+
+    <button type="button" id="send-file-btn">Envoyer la pièce jointe</button>
+  </div>
+</div>
+
+
+<script>
+  const USERS_URL = "http://localhost:9000";
+  const GATEWAY_URL = "ws://localhost:9100/ws";
+  const GATEWAY_HTTP = "http://localhost:9100";
+
+  const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+  // Maximum number of ids sent in one "read" event.
+  const MAX_READ_IDS = 500;
+
+  const ALLOWED_EXTENSIONS = [
+    "png", "jpg", "jpeg", "gif", "webp",
+    "pdf", "doc", "docx", "xls", "xlsx",
+    "ppt", "pptx", "txt", "csv"
+  ];
+
+  // Status order: a message status can only move forward.
+  const STATUS_RANK = { SENT: 1, DELIVERED: 2, READ: 3 };
+
+  let mode = "login";
+  let me = null;
+  let ws = null;
+  let reconnectTimer = null;
+  let usersTimer = null;
+  let loggedIn = false;
+  let activeContact = null;
+  let allUsers = [];
+
+  let conversations = {};
+  let unread = {};
+
+  const seen = new Set();
+  const historyLoaded = new Set();
+  const historyLoading = new Set();
+
+  // Keep status updates that arrive before the sender's message
+  // has been added to the local conversation.
+  const pendingStatuses = new Map();
+
+  /* ---------- selected attachment ---------- */
+
+  let selectedFile = null;
+  let previewURL = null;
+
+  /* ---------- presence ---------- */
+
+  let onlineUsers = new Set();
+  let presenceReady = false;
+
+  /* ---------- block / unblock state ---------- */
+
+  let blockStatus = {
+    blocked_by_me: false,
+    blocked_me: false
+  };
+
+  let blockStatusReady = false;
+  let blockRequestId = 0;
+  let blockRetryTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  // The token is stored per browser tab (sessionStorage), NOT shared
+  // between tabs. With localStorage, logging in as a second user in
+  // another tab overwrote the first tab's token, so the first tab
+  // started acting as the wrong user (e.g. "Invalid user" on block).
+  function saveToken(t) {
+    try { sessionStorage.setItem("token", t); } catch (e) {}
+  }
+
+  function loadToken() {
+    try { return sessionStorage.getItem("token"); }
+    catch (e) { return null; }
+  }
+
+  function clearToken() {
+    try { sessionStorage.removeItem("token"); } catch (e) {}
+  }
+
+  /* ---------- login / register ---------- */
+
+  function showMessage(text) {
+    $("msg").textContent = text;
+    $("msg").className = "msg error";
+  }
+
+  function setMode(m) {
+    mode = m;
+
+    $("tab-login").classList.toggle("active", m === "login");
+    $("tab-register").classList.toggle("active", m === "register");
+
+    $("submit-btn").textContent =
+      m === "login" ? "Se connecter" : "Créer le compte";
+
+    $("msg").className = "msg";
+  }
+
+  function errorText(res, data) {
+    if (res.status === 409) return "Ce nom d'utilisateur est déjà pris.";
+    if (res.status === 401) return "Nom d'utilisateur ou mot de passe incorrect.";
+
+    if (data && typeof data.detail === "string") {
+      return data.detail;
+    }
+
+    return "Une erreur est survenue (code " + res.status + ").";
+  }
+
+  async function post(path, body) {
+    const res = await fetch(USERS_URL + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+
+    let data = null;
+
+    try { data = await res.json(); } catch (e) {}
+
+    return { res, data };
+  }
+
+  async function onSubmit(event) {
+    event.preventDefault();
+
+    const username = $("username").value;
+    const password = $("password").value;
+
+    $("submit-btn").disabled = true;
+
+    try {
+      if (mode === "register") {
+        const r = await post("/register", { username, password });
+
+        if (!r.res.ok) {
+          showMessage(errorText(r.res, r.data));
+          return;
+        }
+      }
+
+      const l = await post("/login", { username, password });
+
+      if (!l.res.ok) {
+        showMessage(errorText(l.res, l.data));
+        return;
+      }
+
+      saveToken(l.data.token);
+      $("auth-form").reset();
+      showChat(l.data.username);
+
+    } catch (e) {
+      showMessage("Impossible de joindre le service des comptes. Docker est-il lancé ?");
+    } finally {
+      $("submit-btn").disabled = false;
+    }
+  }
+
+  /* ---------- chat screen ---------- */
+
+  function showChat(username) {
+    // Normalised like the server does.
+    me = String(username).trim().toLowerCase();
+    loggedIn = true;
+
+    conversations = {};
+    unread = {};
+    seen.clear();
+    historyLoaded.clear();
+    historyLoading.clear();
+    pendingStatuses.clear();
+    activeContact = null;
+
+    onlineUsers.clear();
+    presenceReady = false;
+
+    clearTimeout(blockRetryTimer);
+    blockStatusReady = false;
+    blockStatus = { blocked_by_me: false, blocked_me: false };
+
+    $("auth-view").classList.add("hidden");
+    $("chat-view").classList.remove("hidden");
+
+    $("me-name").textContent = me;
+    $("chat-title").textContent = "Choisissez un contact";
+
+    renderChatPresence();
+    renderBlockUI();
+    renderMessages();
+    loadUsers();
+
+    clearInterval(usersTimer);
+    usersTimer = setInterval(loadUsers, 10000);
+
+    connect();
+  }
+
+  function logout() {
+    loggedIn = false;
+
+    clearTimeout(reconnectTimer);
+    clearTimeout(blockRetryTimer);
+    clearInterval(usersTimer);
+
+    if (ws) ws.close();
+
+    onlineUsers.clear();
+    presenceReady = false;
+    activeContact = null;
+    blockStatusReady = false;
+    blockStatus = { blocked_by_me: false, blocked_me: false };
+
+    pendingStatuses.clear();
+    historyLoading.clear();
+
+    $("chat-title").textContent = "Choisissez un contact";
+    renderChatPresence();
+    renderBlockUI();
+
+    clearToken();
+    clearSelectedFile();
+
+    $("chat-view").classList.add("hidden");
+    $("auth-view").classList.remove("hidden");
+  }
+
+  async function loadUsers() {
+    try {
+      const res = await fetch(USERS_URL + "/users");
+      const data = await res.json();
+
+      allUsers = data.users.filter(
+        (u) => String(u).trim().toLowerCase() !== me
+      );
+
+      renderContacts();
+    } catch (e) {}
+  }
+
+  function renderContacts() {
+    const box = $("contacts");
+    box.textContent = "";
+
+    for (const name of allUsers) {
+      const row = document.createElement("div");
+
+      row.className =
+        "contact" + (name === activeContact ? " active" : "");
+
+      const label = document.createElement("span");
+      label.textContent = name;
+
+      row.appendChild(label);
+
+      if (unread[name]) {
+        const b = document.createElement("span");
+        b.className = "badge";
+        b.textContent = unread[name];
+        row.appendChild(b);
+      }
+
+      row.addEventListener("click", () => openContact(name));
+
+      box.appendChild(row);
+    }
+  }
+
+  /* ---------- block / unblock ---------- */
+
+  function isConversationBlocked() {
+    return blockStatus.blocked_by_me || blockStatus.blocked_me;
+  }
+
+  function renderBlockUI() {
+    const status = $("chat-block-status");
+    const action = $("block-action-btn");
+    const composer = $("composer");
+    const menuButton = $("chat-menu-btn");
+
+    if (!activeContact) {
+      status.classList.add("hidden");
+      menuButton.classList.add("hidden");
+      $("chat-menu").classList.add("hidden");
+      composer.classList.add("hidden");
+      return;
+    }
+
+    menuButton.classList.remove("hidden");
+
+    if (!blockStatusReady) {
+      status.classList.add("hidden");
+      action.disabled = true;
+      composer.classList.add("hidden");
+      return;
+    }
+
+    action.disabled = false;
+
+    status.textContent = blockStatus.blocked_by_me
+      ? "Vous avez bloqué ce contact."
+      : blockStatus.blocked_me ? "Ce contact vous a bloqué." : "";
+
+    status.classList.toggle("hidden", !isConversationBlocked());
+
+    action.textContent = blockStatus.blocked_by_me
+      ? "Débloquer"
+      : "Bloquer";
+
+    composer.classList.toggle("hidden", isConversationBlocked());
+  }
+
+  // silent = true refreshes the state without hiding the composer first.
+  async function loadBlockStatus(name, silent) {
+    // Never touch the state of a conversation that is no longer open.
+    if (name !== activeContact) return;
+
+    const requestId = ++blockRequestId;
+
+    clearTimeout(blockRetryTimer);
+
+    if (!silent) {
+      blockStatusReady = false;
+      blockStatus = { blocked_by_me: false, blocked_me: false };
+      renderBlockUI();
+    }
+
+    try {
+      const response = await fetch(
+        GATEWAY_HTTP + "/blocks/status?token=" +
+        encodeURIComponent(loadToken() || "") +
+        "&with=" + encodeURIComponent(name)
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || "Impossible de récupérer l'état du blocage."
+        );
+      }
+
+      // Ignore stale responses.
+      if (requestId !== blockRequestId || activeContact !== name) return;
+
+      blockStatus = data;
+      blockStatusReady = true;
+
+      renderBlockUI();
+
+      if (!silent && !isConversationBlocked()) {
+        $("text").focus();
+      }
+
+    } catch (error) {
+      console.error("Block status error:", error);
+
+      if (requestId === blockRequestId && activeContact === name) {
+        if (!silent) {
+          blockStatusReady = false;
+          renderBlockUI();
+        }
+
+        // Try again shortly instead of leaving the composer hidden.
+        blockRetryTimer = setTimeout(
+          () => loadBlockStatus(name, silent),
+          3000
+        );
+      }
+    }
+  }
+
+  async function blockUser() {
+    if (!activeContact) return;
+
+    const name = activeContact;
+
+    if (!confirm(
+      "Voulez-vous vraiment bloquer " + name +
+      " ?\n\nVous ne pourrez plus échanger de nouveaux messages ni de fichiers."
+    )) return;
+
+    try {
+      const response = await fetch(
+        GATEWAY_HTTP + "/blocks/" + encodeURIComponent(name) +
+        "?token=" + encodeURIComponent(loadToken() || ""),
+        { method: "POST" }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Impossible de bloquer cet utilisateur.");
+      }
+
+      await loadBlockStatus(name, true);
+
+      $("chat-menu").classList.add("hidden");
+
+    } catch (error) {
+      alert(error.message);
+    }
+  }
+
+  async function unblockUser() {
+    if (!activeContact) return;
+
+    const name = activeContact;
+
+    if (!confirm("Voulez-vous vraiment débloquer " + name + "?")) {
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        GATEWAY_HTTP + "/blocks/" + encodeURIComponent(name) +
+        "?token=" + encodeURIComponent(loadToken() || ""),
+        { method: "DELETE" }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Impossible de débloquer cet utilisateur.");
+      }
+
+      await loadBlockStatus(name, true);
+
+      $("chat-menu").classList.add("hidden");
+
+    } catch (error) {
+      alert(error.message);
+    }
+  }
+
+  async function handleBlockAction() {
+    if (!activeContact || !blockStatusReady) return;
+
+    if (blockStatus.blocked_by_me) {
+      await unblockUser();
+    } else {
+      await blockUser();
+    }
+  }
+
+  async function openContact(name) {
+    activeContact = name;
+    unread[name] = 0;
+
+    clearSelectedFile();
+
+    $("chat-title").textContent = name;
+    $("chat-menu").classList.add("hidden");
+
+    blockStatusReady = false;
+    blockStatus = {
+      blocked_by_me: false,
+      blocked_me: false
+    };
+
+    renderBlockUI();
+
+    loadBlockStatus(name, false);
+
+    // Display the selected contact's current presence.
+    renderChatPresence();
+
+    renderContacts();
+    renderMessages(true);
+
+    await loadHistory(name);
+
+    // Opening a conversation marks its incoming messages as read.
+    if (activeContact === name) {
+      sendRead(name);
+    }
+
+    renderContacts();
+  }
+
+  /* ---------- contact presence display ---------- */
+
+  function renderChatPresence() {
+    const status = $("chat-presence");
+
+    if (!activeContact) {
+      status.className = "chat-presence hidden";
+      status.textContent = "";
+      return;
+    }
+
+    if (!presenceReady) {
+      status.className = "chat-presence";
+      status.textContent = "Vérification...";
+      return;
+    }
+
+    const online = onlineUsers.has(activeContact);
+
+    status.textContent = online ? "En ligne" : "Hors ligne";
+
+    status.className =
+      "chat-presence " + (online ? "on" : "off");
+  }
+
+  /* ---------- message status helpers ---------- */
+
+  // Move a message status forward only. Returns true if it changed.
+  function upgradeStatus(message, status) {
+    if (!status) return false;
+
+    if ((STATUS_RANK[status] || 0) > (STATUS_RANK[message.status] || 0)) {
+      message.status = status;
+      return true;
+    }
+
+    return false;
+  }
+
+  function applyTicks(span, status) {
+    const s = status || "SENT";
+
+    span.className = "message-status " +
+      (
+        s === "READ"
+          ? "read"
+          : s === "DELIVERED"
+            ? "delivered"
+            : "sent"
+      );
+
+    span.textContent =
+      s === "READ" || s === "DELIVERED"
+        ? "✓✓"
+        : "✓";
+
+    span.title =
+      s === "READ"
+        ? "Lu"
+        : s === "DELIVERED"
+          ? "Reçu"
+          : "Envoyé";
+  }
+
+  // Update one tick in the DOM without rebuilding the whole chat.
+  function updateTickInDom(message) {
+    if (!message || !message.id) return;
+
+    const selector =
+      '[data-msg-id="' + CSS.escape(message.id) + '"] .message-status';
+
+    const span = $("messages").querySelector(selector);
+
+    if (span) applyTicks(span, message.status);
+  }
+
+  // Apply a status update received from the server.
+  function applyStatusUpdate(ids, status) {
+    if (!status || !ids.length) return;
+
+    const wanted = new Set(ids);
+    const found = new Set();
+
+    for (const contact in conversations) {
+      for (const message of conversations[contact]) {
+        if (!message.id || !wanted.has(message.id)) continue;
+
+        found.add(message.id);
+
+        // Ticks are only shown on messages sent by this user.
+        if (message.from !== me) continue;
+
+        if (upgradeStatus(message, status) && contact === activeContact) {
+          updateTickInDom(message);
+        }
+      }
+    }
+
+    // The update arrived before the message was added locally.
+    for (const id of ids) {
+      if (found.has(id)) continue;
+
+      const old = pendingStatuses.get(id);
+
+      if ((STATUS_RANK[status] || 0) > (STATUS_RANK[old] || 0)) {
+        pendingStatuses.set(id, status);
+      }
+    }
+  }
+
+  function sendDeliveryAck(id) {
+    if (!id || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+    ws.send(JSON.stringify({
+      type: "delivery_ack",
+      id: id
+    }));
+  }
+
+  // Tell the server which incoming messages the user has really seen.
+  // Only sent when the conversation is open and the tab is visible,
+  // and only for messages that are not already marked as read.
+  function sendRead(name) {
+    if (!name || name !== activeContact) return;
+
+    if (document.visibilityState !== "visible") return;
+
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    const list = conversations[name] || [];
+    const ids = [];
+
+    for (const message of list) {
+      if (
+        message.from !== me &&
+        message.id &&
+        !message.deleted &&
+        message.status !== "READ"
+      ) {
+        ids.push(message.id);
+
+        if (ids.length >= MAX_READ_IDS) break;
+      }
+    }
+
+    if (!ids.length) return;
+
+    ws.send(JSON.stringify({
+      type: "read",
+      with: name,
+      ids: ids
+    }));
+
+    const sent = new Set(ids);
+
+    for (const message of list) {
+      if (message.id && sent.has(message.id)) {
+        message.status = "READ";
+      }
+    }
+
+    if (unread[name]) {
+      unread[name] = 0;
+      renderContacts();
+    }
+  }
+
+  /* ---------- message history ---------- */
+
+  async function loadHistory(name) {
+    if (historyLoaded.has(name) || historyLoading.has(name)) return;
+
+    historyLoading.add(name);
+
+    try {
+      const url = GATEWAY_HTTP + "/history?token=" +
+        encodeURIComponent(loadToken() || "") +
+        "&with=" + encodeURIComponent(name);
+
+      const res = await fetch(url);
+
+      if (!res.ok) return;
+
+      const data = await res.json();
+
+      const current = conversations[name] || [];
+
+      const byId = new Map(
+        current.filter((m) => m.id).map((m) => [m.id, m])
+      );
+
+      const older = [];
+      let changed = false;
+
+      const serverIds = new Set(data.messages.map((m) => m.id));
+
+      for (const m of data.messages) {
+        const existing = byId.get(m.id);
+
+        if (existing) {
+          // Refresh the status of messages we already have.
+          if (upgradeStatus(existing, m.status)) changed = true;
+
+          // Deleted for everyone while this tab was offline.
+          if (m.deleted && !existing.deleted) {
+            existing.deleted = true;
+            existing.text = "";
+            existing.attachment = null;
+            changed = true;
+          }
+
+          continue;
+        }
+
+        older.push({
+          id: m.id,
+          from: m.from,
+          text: m.text || "",
+          ts: m.ts,
+          attachment: m.attachment || null,
+          status: m.status || "SENT",
+          deleted: !!m.deleted
+        });
+      }
+
+      // Messages the server no longer returns were deleted "for me"
+      // (for example from another tab). Only messages inside the time
+      // window the server answered for are checked, so older history and
+      // messages that arrived while the request was running are kept.
+      let kept = current;
+
+      if (data.messages.length) {
+        const times = data.messages.map((m) => m.ts);
+        const oldest = Math.min(...times);
+        const newest = Math.max(...times);
+
+        kept = current.filter((m) =>
+          !m.id ||
+          m.failed ||
+          serverIds.has(m.id) ||
+          m.ts < oldest ||
+          m.ts > newest
+        );
+
+        if (kept.length !== current.length) changed = true;
+      }
+
+      for (const m of older) {
+        if (m.id) seen.add(m.id);
+      }
+
+      const firstLoad = current.length === 0;
+
+      conversations[name] = older.concat(kept)
+        .sort((a, b) => a.ts - b.ts);
+
+      historyLoaded.add(name);
+
+      if (name === activeContact && (older.length || changed)) {
+        renderMessages(firstLoad);
+      }
+
+    } catch (e) {
+      console.error("History error:", e);
+
+    } finally {
+      historyLoading.delete(name);
+    }
+  }
+
+  function formatTime(ts) {
+    return new Date(ts * 1000).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  }
+
+  /* ---------- file display ---------- */
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(Number(bytes))) return "";
+
+    const size = Number(bytes);
+
+    if (size < 1024) return size + " B";
+
+    if (size < 1024 * 1024) {
+      return (size / 1024).toFixed(1) + " KB";
+    }
+
+    return (size / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  function getFileURL(attachment) {
+    if (!attachment) return null;
+
+    const filePath = attachment.url ||
+      (attachment.id
+        ? "/files/" + encodeURIComponent(attachment.id)
+        : null);
+
+    if (!filePath) return null;
+
+    const url = new URL(filePath, GATEWAY_HTTP);
+
+    if (url.origin !== new URL(GATEWAY_HTTP).origin) {
+      return null;
+    }
+
+    url.searchParams.set("token", loadToken() || "");
+
+    return url.toString();
+  }
+
+  function isImageAttachment(attachment) {
+    if (!attachment) return false;
+
+    const type = (
+      attachment.content_type ||
+      attachment.mime_type ||
+      ""
+    ).toLowerCase();
+
+    if (type.startsWith("image/")) return true;
+
+    const name = (
+      attachment.filename ||
+      attachment.name ||
+      ""
+    ).toLowerCase();
+
+    return /\.(png|jpe?g|gif|webp)$/.test(name);
+  }
+
+  function displayAttachment(container, attachment) {
+    if (!attachment) return;
+
+    const url = getFileURL(attachment);
+
+    if (!url) {
+      const error = document.createElement("div");
+      error.textContent = "Pièce jointe indisponible.";
+      container.appendChild(error);
+      return;
+    }
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "file-message";
+
+    const filename = attachment.filename ||
+      attachment.name ||
+      "Télécharger la pièce jointe";
+
+    if (isImageAttachment(attachment)) {
+      const image = document.createElement("img");
+
+      image.className = "attachment-image";
+      image.src = url;
+      image.alt = filename;
+      image.loading = "lazy";
+
+      image.onerror = () => {
+        image.replaceWith(
+          document.createTextNode("Image indisponible.")
+        );
+      };
+
+      wrapper.appendChild(image);
+
+    } else {
+      const link = document.createElement("a");
+
+      link.className = "attachment-link";
+      link.href = url;
+      link.textContent = "📄 " + filename;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+
+      wrapper.appendChild(link);
+    }
+
+    if (attachment.size != null) {
+      const info = document.createElement("div");
+
+      info.className = "attachment-info";
+      info.textContent = formatBytes(attachment.size);
+
+      wrapper.appendChild(info);
+    }
+
+    container.appendChild(wrapper);
+  }
+
+  /* ---------- delete messages ---------- */
+
+  // The message the right-click menu is currently open for.
+  let menuMessage = null;
+
+  function hideMessageMenu() {
+    menuMessage = null;
+    $("message-menu").classList.add("hidden");
+  }
+
+  function showMessageMenu(x, y, message) {
+    menuMessage = message;
+
+    // "Delete for everyone" is only offered on the current user's own,
+    // saved, not-yet-deleted messages. The server enforces this again.
+    const canDeleteForEveryone =
+      message.from === me &&
+      !!message.id &&
+      !message.failed &&
+      !message.deleted;
+
+    $("delete-everyone-btn").classList.toggle(
+      "hidden",
+      !canDeleteForEveryone
+    );
+
+    const menu = $("message-menu");
+
+    menu.classList.remove("hidden");
+
+    const left = Math.min(x, window.innerWidth - menu.offsetWidth - 8);
+    const top = Math.min(y, window.innerHeight - menu.offsetHeight - 8);
+
+    menu.style.left = Math.max(8, left) + "px";
+    menu.style.top = Math.max(8, top) + "px";
+  }
+
+  function removeMessageLocally(message) {
+    for (const contact in conversations) {
+      const list = conversations[contact];
+      const index = list.indexOf(message);
+
+      if (index === -1) continue;
+
+      list.splice(index, 1);
+
+      if (contact === activeContact) renderMessages();
+
+      return;
+    }
+  }
+
+  // Apply a deletion locally. Safe to call more than once for the
+  // same message (HTTP response + WebSocket event).
+  function applyMessageDeleted(id, scope) {
+    if (!id) return;
+
+    pendingStatuses.delete(id);
+
+    for (const contact in conversations) {
+      const list = conversations[contact];
+      const index = list.findIndex((m) => m.id === id);
+
+      if (index === -1) continue;
+
+      const message = list[index];
+
+      // An unread incoming message no longer counts as unread.
+      if (
+        message.from !== me &&
+        message.status !== "READ" &&
+        unread[contact] > 0
+      ) {
+        unread[contact] -= 1;
+      }
+
+      if (scope === "everyone") {
+        message.deleted = true;
+        message.text = "";
+        message.attachment = null;
+      } else {
+        list.splice(index, 1);
+      }
+
+      if (contact === activeContact) renderMessages();
+
+      renderContacts();
+
+      return;
+    }
+  }
+
+  async function deleteMessage(message, scope) {
+    if (!message) return;
+
+    const question = scope === "everyone"
+      ? "Supprimer ce message pour tout le monde ?\n\n" +
+        "Il sera remplacé par « Ce message a été supprimé » " +
+        "pour vous et pour votre interlocuteur."
+      : "Supprimer ce message pour vous ?\n\n" +
+        "Il sera retiré de votre conversation uniquement. " +
+        "Votre interlocuteur le verra toujours.";
+
+    if (!confirm(question)) return;
+
+    // Messages that never reached the server only exist locally.
+    if (!message.id || message.failed) {
+      removeMessageLocally(message);
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        GATEWAY_HTTP + "/messages/" + encodeURIComponent(message.id) +
+        "?scope=" + scope +
+        "&token=" + encodeURIComponent(loadToken() || ""),
+        { method: "DELETE" }
+      );
+
+      let data = {};
+
+      try { data = await response.json(); } catch (e) {}
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Impossible de supprimer le message.");
+      }
+
+      applyMessageDeleted(message.id, scope);
+
+    } catch (error) {
+      alert(error.message || "Impossible de supprimer le message.");
+    }
+  }
+
+  /* ---------- date separators ---------- */
+
+  // Calendar day of a message timestamp (seconds, as stored in the
+  // database), in the viewer's local time zone.
+  function dayKey(ts) {
+    const date = new Date(ts * 1000);
+
+    if (isNaN(date.getTime())) return null;
+
+    return date.getFullYear() + "-" +
+      date.getMonth() + "-" +
+      date.getDate();
+  }
+
+  // DD/MM/YYYY
+  function formatDateLabel(ts) {
+    const date = new Date(ts * 1000);
+
+    return String(date.getDate()).padStart(2, "0") + "/" +
+      String(date.getMonth() + 1).padStart(2, "0") + "/" +
+      date.getFullYear();
+  }
+
+  /* ---------- render messages ---------- */
+
+  // forceScroll = true always jumps to the newest message.
+  // Otherwise the view only follows new messages if the user was
+  // already at the bottom, so reading older messages is not interrupted.
+  function renderMessages(forceScroll) {
+    const box = $("messages");
+
+    const wasAtBottom =
+      box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+
+    const previousScrollTop = box.scrollTop;
+
+    box.textContent = "";
+
+    const list = activeContact
+      ? (conversations[activeContact] || [])
+      : [];
+
+    if (!activeContact || list.length === 0) {
+      const empty = document.createElement("div");
+
+      empty.className = "empty";
+
+      empty.textContent = activeContact
+        ? "Aucun message pour l'instant. Dites bonjour !"
+        : "Choisissez un contact dans la liste pour commencer à discuter.";
+
+      box.appendChild(empty);
+      return;
+    }
+
+    // Messages are drawn oldest to newest (stable sort, so equal
+    // timestamps keep their order) so each day gets exactly one separator.
+    let lastDay = null;
+
+    for (const m of list.slice().sort((a, b) => a.ts - b.ts)) {
+
+      const currentDay = dayKey(m.ts);
+
+      if (currentDay && currentDay !== lastDay) {
+        const separator = document.createElement("div");
+
+        separator.className = "date-separator";
+        separator.textContent = formatDateLabel(m.ts);
+
+        box.appendChild(separator);
+
+        lastDay = currentDay;
+      }
+
+      const bubble = document.createElement("div");
+
+      bubble.className =
+        "bubble " +
+        (m.from === me ? "me" : "them") +
+        (m.failed ? " failed" : "");
+
+      if (m.id) {
+        bubble.dataset.msgId = m.id;
+      }
+
+      if (m.deleted) {
+        bubble.classList.add("deleted");
+
+        const note = document.createElement("div");
+        note.className = "deleted-note";
+        note.textContent = "Ce message a été supprimé";
+        bubble.appendChild(note);
+
+      } else {
+        if (m.text) {
+          const text = document.createElement("div");
+          text.textContent = m.text;
+          bubble.appendChild(text);
+        }
+
+        if (m.attachment) {
+          displayAttachment(bubble, m.attachment);
+        }
+      }
+
+      const time = document.createElement("div");
+
+      time.className = "time";
+
+      time.textContent = m.failed
+        ? "non remis"
+        : formatTime(m.ts);
+
+      // Only show checkmarks on messages sent by the current user.
+      if (m.from === me && !m.failed) {
+        const status = document.createElement("span");
+
+        applyTicks(status, m.status || "SENT");
+
+        time.appendChild(status);
+      }
+
+      // Right-click menu, plus a small button for touch screens.
+      bubble.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        showMessageMenu(event.clientX, event.clientY, m);
+      });
+
+      const optionsButton = document.createElement("button");
+
+      optionsButton.type = "button";
+      optionsButton.className = "bubble-menu-btn";
+      optionsButton.textContent = "▾";
+      optionsButton.title = "Options du message";
+      optionsButton.setAttribute("aria-label", "Options du message");
+
+      optionsButton.addEventListener("click", () => {
+        const rect = optionsButton.getBoundingClientRect();
+        showMessageMenu(rect.left, rect.bottom, m);
+      });
+
+      bubble.appendChild(optionsButton);
+
+      bubble.appendChild(time);
+      box.appendChild(bubble);
+    }
+
+    if (forceScroll || wasAtBottom) {
+      box.scrollTop = box.scrollHeight;
+    } else {
+      box.scrollTop = previousScrollTop;
+    }
+  }
+
+  function addMessage(contact, msg) {
+    if (!conversations[contact]) {
+      conversations[contact] = [];
+    }
+
+    // Apply a status notification that arrived before this message.
+    if (msg.id && pendingStatuses.has(msg.id)) {
+      if (msg.from === me) {
+        upgradeStatus(msg, pendingStatuses.get(msg.id));
+      }
+
+      pendingStatuses.delete(msg.id);
+    }
+
+    conversations[contact].push(msg);
+
+    if (contact === activeContact) {
+      // Always follow the user's own messages.
+      renderMessages(msg.from === me);
+    }
+
+    renderContacts();
+  }
+
+  /* ---------- WebSocket ---------- */
+
+  function setStatus(online) {
+    $("status").textContent =
+      online ? "Connecté" : "Reconnexion...";
+
+    $("status").className =
+      "status " + (online ? "on" : "off");
+  }
+
+  function connect() {
+    if (!loggedIn) return;
+
+    ws = new WebSocket(
+      GATEWAY_URL + "?token=" +
+      encodeURIComponent(loadToken() || "")
+    );
+
+    ws.onopen = () => {
+      setStatus(true);
+
+      // Wait for the server's current online-users list.
+      presenceReady = false;
+      renderChatPresence();
+
+      // Re-sync everything that may have changed while disconnected
+      // (delivered / read updates the sender could not receive).
+      historyLoaded.clear();
+
+      if (activeContact) {
+        const name = activeContact;
+
+        loadHistory(name).then(() => {
+          if (activeContact === name) sendRead(name);
+        });
+      }
+    };
+
+    ws.onmessage = (ev) => {
+      try {
+        handleIncoming(JSON.parse(ev.data));
+      } catch (e) {
+        console.error("Invalid WebSocket message:", e);
+      }
+    };
+
+    ws.onerror = () => {
+      setStatus(false);
+    };
+
+    ws.onclose = (ev) => {
+      setStatus(false);
+
+      // Presence information must be refreshed after reconnecting.
+      presenceReady = false;
+      renderChatPresence();
+
+      if (!loggedIn) return;
+
+      if (ev.code === 4401) {
+        logout();
+        showMessage("Session expirée, veuillez vous reconnecter.");
+        return;
+      }
+
+      reconnectTimer = setTimeout(connect, 2000);
+    };
+  }
+
+  function handleIncoming(d) {
+
+    // Blocked response.
+    if (d.type === "blocked") {
+      alert(
+        d.message ||
+        "La messagerie est indisponible pour cette conversation."
+      );
+      return;
+    }
+
+    // The other user blocked / unblocked us: refresh the open chat.
+    if (d.type === "block_update") {
+      if (d.by && d.by === activeContact) {
+        loadBlockStatus(d.by, true);
+      }
+      return;
+    }
+
+    // Initial list of users who are currently online.
+    if (d.type === "presence_snapshot") {
+      onlineUsers = new Set(d.users || []);
+      presenceReady = true;
+
+      renderChatPresence();
+      return;
+    }
+
+    // Real-time status change from another user.
+    if (d.type === "presence_update") {
+
+      if (d.online) {
+        onlineUsers.add(d.username);
+      } else {
+        onlineUsers.delete(d.username);
+      }
+
+      renderChatPresence();
+      return;
+    }
+
+    // A message was deleted (for everyone, or "for me" in another tab).
+    if (d.type === "message_deleted") {
+      applyMessageDeleted(d.id, d.scope);
+      return;
+    }
+
+    // Message delivery/read status update (one or many messages).
+    if (d.type === "message_status") {
+      const ids = Array.isArray(d.ids)
+        ? d.ids
+        : (d.id ? [d.id] : []);
+
+      applyStatusUpdate(ids, d.status);
+      return;
+    }
+
+    // Normal incoming message.
+    if (d.type === "message") {
+
+      const isOpen =
+        d.from === activeContact &&
+        document.visibilityState === "visible";
+
+      // If this message was already processed, just acknowledge again.
+      if (d.id && seen.has(d.id)) {
+        if (isOpen) {
+          sendRead(d.from);
+        } else {
+          sendDeliveryAck(d.id);
+        }
+
+        return;
+      }
+
+      if (d.id) {
+        seen.add(d.id);
+      }
+
+      addMessage(d.from, {
+        id: d.id,
+        from: d.from,
+        text: d.text || "",
+        ts: d.ts || Date.now() / 1000,
+        attachment: d.attachment || null,
+        // "DELIVERED" here means: received but not read yet.
+        status: "DELIVERED"
+      });
+
+      if (isOpen) {
+        // The user is looking at this conversation right now.
+        unread[d.from] = 0;
+        sendRead(d.from);
+
+      } else {
+        // The receiver's application has the message, but the user
+        // has not seen it yet: confirm delivery only.
+        unread[d.from] = (unread[d.from] || 0) + 1;
+        sendDeliveryAck(d.id);
+      }
+
+      renderContacts();
+
+      return;
+    }
+
+    // Confirmation for the sender.
+    if (d.type === "sent") {
+
+      if (d.id && seen.has(d.id)) return;
+
+      if (d.id) {
+        seen.add(d.id);
+      }
+
+      addMessage(d.to, {
+        id: d.id,
+        from: me,
+        text: d.text || "",
+        ts: d.ts || Date.now() / 1000,
+        attachment: d.attachment || null,
+        failed: !d.ok,
+        status: d.status || "SENT"
+      });
+    }
+  }
+
+  /* ---------- normal text messages ---------- */
+
+  function sendMessage(event) {
+    event.preventDefault();
+
+    const input = $("text");
+    const text = input.value.trim();
+
+    if (!activeContact || !text) return;
+
+    if (!blockStatusReady) {
+      alert("Veuillez patienter pendant le chargement de la conversation.");
+      return;
+    }
+
+    if (isConversationBlocked()) {
+      alert("La messagerie est indisponible pour cette conversation.");
+      return;
+    }
+
+    // Text messages are sent independently of file attachments.
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      addMessage(activeContact, {
+        from: me,
+        text,
+        ts: Date.now() / 1000,
+        failed: true
+      });
+
+      input.value = "";
+      return;
+    }
+
+    ws.send(JSON.stringify({
+      to: activeContact,
+      text: text
+    }));
+
+    input.value = "";
+  }
+
+  /* ---------- file sharing and preview ---------- */
+
+  function clearSelectedFile() {
+    selectedFile = null;
+
+    if (previewURL) {
+      URL.revokeObjectURL(previewURL);
+      previewURL = null;
+    }
+
+    $("file-input").value = "";
+    $("file-caption").value = "";
+    $("preview-content").textContent = "";
+
+    $("attachment-preview").classList.add("hidden");
+
+    $("attach-btn").disabled = false;
+    $("send-file-btn").disabled = false;
+  }
+
+  function selectFile() {
+    if (!blockStatusReady || isConversationBlocked()) {
+      alert("Le partage de fichiers est indisponible pour cette conversation.");
+      return;
+    }
+
+    if (!activeContact) {
+      alert("Choisissez d'abord un contact.");
+      return;
+    }
+
+    $("file-input").click();
+  }
+
+  function validateFile(file) {
+    if (!file) return false;
+
+    if (file.size > MAX_FILE_SIZE) {
+      alert("Fichier trop volumineux. Taille maximale : 10 Mo.");
+      return false;
+    }
+
+    const extension = file.name.split(".").pop().toLowerCase();
+
+    if (!ALLOWED_EXTENSIONS.includes(extension)) {
+      alert("Ce type de fichier n'est pas pris en charge.");
+      return false;
+    }
+
+    return true;
+  }
+
+  function showFilePreview(file) {
+    const preview = $("preview-content");
+
+    preview.textContent = "";
+
+    if (file.type.startsWith("image/")) {
+      previewURL = URL.createObjectURL(file);
+
+      const image = document.createElement("img");
+
+      image.src = previewURL;
+      image.alt = file.name;
+
+      preview.appendChild(image);
+
+      const filename = document.createElement("div");
+      filename.className = "preview-filename";
+      filename.textContent = file.name;
+
+      const size = document.createElement("div");
+      size.className = "attachment-info";
+      size.textContent = formatBytes(file.size);
+
+      preview.appendChild(filename);
+      preview.appendChild(size);
+
+    } else {
+      const icon = document.createElement("div");
+
+      icon.className = "preview-file-icon";
+      icon.textContent = "📄";
+
+      const filename = document.createElement("div");
+      filename.className = "preview-filename";
+      filename.textContent = file.name;
+
+      const size = document.createElement("div");
+      size.className = "attachment-info";
+      size.textContent = formatBytes(file.size);
+
+      preview.appendChild(icon);
+      preview.appendChild(filename);
+      preview.appendChild(size);
+    }
+
+    $("attachment-preview").classList.remove("hidden");
+    $("file-caption").focus();
+  }
+
+  async function uploadFile() {
+    if (!selectedFile || !activeContact) return;
+
+    if (!blockStatusReady || isConversationBlocked()) {
+      alert("Vous ne pouvez pas envoyer de fichiers dans cette conversation.");
+      clearSelectedFile();
+      return;
+    }
+
+    const file = selectedFile;
+    const contact = activeContact;
+    const caption = $("file-caption").value.trim();
+    const token = loadToken();
+
+    const formData = new FormData();
+
+    formData.append("token", token || "");
+    formData.append("to", contact);
+    formData.append("file", file);
+    formData.append("caption", caption);
+
+    $("send-file-btn").disabled = true;
+    $("attach-btn").disabled = true;
+
+    try {
+      const response = await fetch(GATEWAY_HTTP + "/files", {
+        method: "POST",
+        body: formData
+      });
+
+      let data = {};
+
+      try {
+        data = await response.json();
+      } catch (e) {}
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail ||
+          "Échec de l'envoi du fichier (code " + response.status + ")."
+        );
+      }
+
+      const messageData = data.message || data;
+
+      const attachment =
+        data.attachment ||
+        messageData.attachment ||
+        data.file ||
+        null;
+
+      if (!attachment) {
+        throw new Error(
+          "Le serveur a reçu le fichier mais n'a pas renvoyé les informations de la pièce jointe."
+        );
+      }
+
+      const messageId = messageData.id || data.id;
+
+      if (messageId && seen.has(messageId)) {
+        clearSelectedFile();
+        return;
+      }
+
+      if (messageId) {
+        seen.add(messageId);
+      }
+
+      addMessage(contact, {
+        id: messageId,
+        from: me,
+        text: messageData.text || caption,
+        ts: messageData.ts || data.ts || Date.now() / 1000,
+        attachment: attachment,
+        failed: false,
+        status: messageData.status || "SENT"
+      });
+
+      clearSelectedFile();
+
+      $("text").focus();
+
+    } catch (error) {
+      alert(error.message || "Impossible d'envoyer le fichier.");
+      console.error("File upload error:", error);
+
+      $("send-file-btn").disabled = false;
+      $("attach-btn").disabled = false;
+    }
+  }
+
+  /* ---------- startup ---------- */
+
+  async function init() {
+    const token = loadToken();
+
+    if (!token) return;
+
+    try {
+      const res = await fetch(
+        USERS_URL + "/verify?token=" + encodeURIComponent(token)
+      );
+
+      if (res.ok) {
+        const data = await res.json();
+        showChat(data.username);
+      } else {
+        clearToken();
+      }
+
+    } catch (e) {}
+  }
+
+  /* ---------- event listeners ---------- */
+
+  $("tab-login").addEventListener("click", () => setMode("login"));
+  $("tab-register").addEventListener("click", () => setMode("register"));
+
+  $("auth-form").addEventListener("submit", onSubmit);
+  $("composer").addEventListener("submit", sendMessage);
+
+  $("logout-btn").addEventListener("click", logout);
+
+  $("chat-menu-btn").addEventListener("click", (event) => {
+    event.stopPropagation();
+
+    if (!activeContact) return;
+
+    $("chat-menu").classList.toggle("hidden");
+  });
+
+  $("block-action-btn").addEventListener(
+    "click",
+    handleBlockAction
+  );
+
+  document.addEventListener("click", (event) => {
+    const container = document.querySelector(".chat-menu-container");
+
+    if (container && !container.contains(event.target)) {
+      $("chat-menu").classList.add("hidden");
+    }
+  });
+
+  // Open the file selector.
+  $("attach-btn").addEventListener("click", selectFile);
+
+  // Show the selected file in the preview without uploading it.
+  $("file-input").addEventListener("change", () => {
+    const file = $("file-input").files[0];
+
+    if (!file) return;
+
+    if (!validateFile(file)) {
+      clearSelectedFile();
+      return;
+    }
+
+    clearSelectedFile();
+
+    selectedFile = file;
+
+    showFilePreview(file);
+  });
+
+  // Upload only when the attachment button is clicked.
+  $("send-file-btn").addEventListener("click", uploadFile);
+
+  // Cancel the selected attachment.
+  $("close-preview").addEventListener("click", clearSelectedFile);
+
+  // Close preview with Escape.
+  document.addEventListener("keydown", (event) => {
+    if (
+      event.key === "Escape" &&
+      !$("attachment-preview").classList.contains("hidden")
+    ) {
+      clearSelectedFile();
+    }
+  });
+
+  // When the user returns to the browser tab, mark the visible
+  // conversation's unread incoming messages as read (one batch event).
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !activeContact) {
+      return;
+    }
+
+    sendRead(activeContact);
+  });
+
+  window.addEventListener("focus", () => {
+    if (activeContact) sendRead(activeContact);
+  });
+
+  // ----- message context menu -----
+
+  $("delete-me-btn").addEventListener("click", () => {
+    const message = menuMessage;
+    hideMessageMenu();
+    deleteMessage(message, "me");
+  });
+
+  $("delete-everyone-btn").addEventListener("click", () => {
+    const message = menuMessage;
+    hideMessageMenu();
+    deleteMessage(message, "everyone");
+  });
+
+  // Close the menu when clicking anywhere else.
+  document.addEventListener("click", (event) => {
+    // The options button opens the menu in its own click handler.
+    if (event.target.closest(".bubble-menu-btn")) return;
+
+    hideMessageMenu();
+  });
+
+  // Right-clicking outside a message closes the menu.
+  document.addEventListener("contextmenu", (event) => {
+    if (!event.target.closest(".bubble")) hideMessageMenu();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hideMessageMenu();
+  });
+
+  window.addEventListener("resize", hideMessageMenu);
+
+  $("messages").addEventListener("scroll", hideMessageMenu);
+
+  init();
+</script>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+
+  /* ---------- light / dark theme ---------- */
+
+  const THEME_KEY = "chat-theme";
+
+  function currentTheme() {
+    return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+
+    const button = $("theme-btn");
+    if (button) button.textContent = theme === "dark" ? "Mode clair" : "Mode sombre";
+  }
+
+  let savedTheme = null;
+
+  try { savedTheme = localStorage.getItem(THEME_KEY); } catch (e) {}
+
+  if (!savedTheme && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    savedTheme = "dark";
+  }
+
+  applyTheme(savedTheme === "dark" ? "dark" : "light");
+
+  if ($("theme-btn")) {
+    $("theme-btn").addEventListener("click", () => {
+      const next = currentTheme() === "dark" ? "light" : "dark";
+      applyTheme(next);
+
+      try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+    });
+  }
+
+  /* ---------- landing page -> sign in ---------- */
+
+  const landing = $("landing-view");
+  const auth = $("auth-view");
+  const chat = $("chat-view");
+
+  if ($("start-btn")) {
+    $("start-btn").addEventListener("click", () => {
+      landing.classList.add("hidden");
+      auth.classList.remove("hidden");
+
+      if ($("username")) $("username").focus();
+    });
+  }
+
+  if ($("back-btn")) {
+    $("back-btn").addEventListener("click", () => {
+      auth.classList.add("hidden");
+      landing.classList.remove("hidden");
+    });
+  }
+
+  // A session already exists in this tab: do not show the landing page while
+  // the chat script checks it. If the check fails, show the landing page again.
+  let hasSession = false;
+
+  try { hasSession = !!sessionStorage.getItem("token"); } catch (e) {}
+
+  if (landing && hasSession) {
+    landing.classList.add("hidden");
+
+    setTimeout(() => {
+      if (chat.classList.contains("hidden") && auth.classList.contains("hidden")) {
+        landing.classList.remove("hidden");
+      }
+    }, 3500);
+  }
+
+  /* ---------- show / hide password ---------- */
+
+  const password = $("password");
+  const toggle = $("pw-toggle");
+
+  if (password && toggle) {
+    toggle.addEventListener("click", () => {
+      const reveal = password.type === "password";
+
+      password.type = reveal ? "text" : "password";
+      toggle.textContent = reveal ? "Masquer" : "Afficher";
+    });
+
+    if ($("auth-form")) {
+      $("auth-form").addEventListener("submit", () => {
+        password.type = "password";
+        toggle.textContent = "Afficher";
+      });
+    }
+  }
+
+  /* ---------- avatars (initial + a colour derived from the name) ---------- */
+
+  function hueOf(name) {
+    let hue = 0;
+
+    for (const char of name) hue = (hue * 31 + char.charCodeAt(0)) % 360;
+
+    return hue;
+  }
+
+  function paintAvatar(element, name) {
+    const clean = String(name || "").trim();
+
+    element.textContent = clean ? clean[0].toUpperCase() : "?";
+    element.style.setProperty("--h", String(hueOf(clean)));
+  }
+
+  const contacts = $("contacts");
+
+  function applySearch() {
+    const field = $("contact-search");
+
+    if (!contacts || !field) return;
+
+    const query = field.value.trim().toLowerCase();
+
+    contacts.querySelectorAll(".contact").forEach((row) => {
+      const label = row.querySelector(".contact-name");
+      const text = label ? label.textContent.toLowerCase() : "";
+
+      row.style.display = !query || text.includes(query) ? "" : "none";
+    });
+  }
+
+  function syncHeader() {
+    const head = $("head-avatar");
+
+    if (!head || !contacts) return;
+
+    const active = contacts.querySelector(".contact.active .contact-name");
+    const title = $("chat-title");
+
+    // The avatar only shows when the open contact is the one named in the title.
+    if (active && title && active.textContent === title.textContent.trim()) {
+      paintAvatar(head, active.textContent);
+      head.classList.remove("hidden");
+    } else {
+      head.classList.add("hidden");
+    }
+  }
+
+  let contactsObserver = null;
+
+  function decorateContacts() {
+    if (!contacts) return;
+
+    // Our own changes must not trigger this function again.
+    if (contactsObserver) contactsObserver.disconnect();
+
+    contacts.querySelectorAll(".contact").forEach((row) => {
+      if (row.querySelector(".avatar")) return;
+
+      const label = row.firstElementChild;
+
+      if (label) label.classList.add("contact-name");
+
+      const avatar = document.createElement("span");
+
+      avatar.className = "avatar";
+      paintAvatar(avatar, label ? label.textContent : "");
+      row.insertBefore(avatar, row.firstChild);
+    });
+
+    applySearch();
+    syncHeader();
+
+    if (contactsObserver) contactsObserver.observe(contacts, { childList: true });
+  }
+
+  if (contacts) {
+    contactsObserver = new MutationObserver(decorateContacts);
+    contactsObserver.observe(contacts, { childList: true });
+    decorateContacts();
+  }
+
+  if ($("contact-search")) $("contact-search").addEventListener("input", applySearch);
+
+  if ($("chat-title")) {
+    new MutationObserver(syncHeader).observe($("chat-title"), { childList: true });
+  }
+
+  if ($("me-name") && $("me-avatar")) {
+    const paintMe = () => paintAvatar($("me-avatar"), $("me-name").textContent);
+
+    new MutationObserver(paintMe).observe($("me-name"), { childList: true });
+    paintMe();
+  }
+})();
+
+</script>
+
+
+</body>
+</html>

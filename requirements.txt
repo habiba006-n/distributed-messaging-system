@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+requests
+pytest 
+httpx
+psycopg2-binary
+websockets
+python-multipart

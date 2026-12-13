@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Supervision - Distributed Messaging System</title>
+
+  <style>
+    :root {
+      --bg: #eef1f4;
+      --card: #ffffff;
+      --text: #1f2933;
+      --muted: #6b7785;
+      --line: #e2e6ea;
+      --ok: #2e9e4f;
+      --bad: #c0392b;
+      --warn: #d68910;
+      --unk: #8a94a0;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 18px;
+      font-family: Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .page { max-width: 1100px; margin: 0 auto; }
+
+    header { margin-bottom: 14px; }
+
+    h1 { margin: 0 0 4px; font-size: 22px; }
+
+    h2 {
+      margin: 22px 0 10px;
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--muted);
+    }
+
+    .sub { color: var(--muted); font-size: 13px; }
+
+    /* ---------- summary chips ---------- */
+    .summary { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+    .chip {
+      color: #fff;
+      font-size: 13px;
+      font-weight: bold;
+      padding: 6px 12px;
+      border-radius: 16px;
+      background: var(--unk);
+    }
+
+    .chip.ok { background: var(--ok); }
+    .chip.bad { background: var(--bad); }
+    .chip.warn { background: var(--warn); }
+    .chip.unk { background: var(--unk); }
+
+    /* ---------- cards ---------- */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 12px;
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 14px;
+      border-top: 4px solid var(--unk);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, .1);
+    }
+
+    .card.ok { border-top-color: var(--ok); }
+    .card.bad { border-top-color: var(--bad); }
+    .card.warn { border-top-color: var(--warn); }
+    .card.unk { border-top-color: var(--unk); }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .card-title { font-weight: bold; font-size: 16px; }
+
+    .badge {
+      color: #fff;
+      font-size: 11px;
+      font-weight: bold;
+      padding: 2px 8px;
+      border-radius: 10px;
+      background: var(--unk);
+    }
+
+    .badge.ok { background: var(--ok); }
+    .badge.bad { background: var(--bad); }
+    .badge.warn { background: var(--warn); }
+    .badge.unk { background: var(--unk); }
+
+    .line { font-size: 13px; margin: 3px 0; }
+    .muted { color: var(--muted); }
+
+    .queues { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+
+    .queue-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      padding: 1px 0;
+      gap: 8px;
+    }
+
+    .queue-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ---------- consistency ---------- */
+    .problem {
+      font-size: 12px;
+      padding: 3px 0;
+      border-top: 1px solid var(--line);
+    }
+
+    /* ---------- event log ---------- */
+    .log {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 8px 14px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, .1);
+      max-height: 280px;
+      overflow-y: auto;
+    }
+
+    .event {
+      font-size: 13px;
+      padding: 5px 0;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      gap: 10px;
+    }
+
+    .event:last-child { border-bottom: none; }
+    .event .time { color: var(--muted); flex: 0 0 64px; }
+    .event.ok .text { color: var(--ok); }
+    .event.bad .text { color: var(--bad); font-weight: bold; }
+    .event.info .text { color: var(--text); }
+
+    footer {
+      margin-top: 22px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="page">
+
+    <header>
+      <h1>Supervision du système</h1>
+      <div class="sub" id="updated">Chargement...</div>
+      <div class="summary" id="summary"></div>
+    </header>
+
+    <h2>Services</h2>
+    <div class="grid" id="services"></div>
+
+    <h2>Brokers</h2>
+    <div class="grid" id="brokers"></div>
+
+    <h2>Cohérence entre les brokers</h2>
+    <div class="grid" id="consistency"></div>
+
+    <h2>Journal des événements</h2>
+    <div class="log" id="log"></div>
+
+    <footer>
+      Cette page interroge directement les services toutes les 2 secondes :
+      brokers (ports 8001 à 8003, routes /stats et /snapshot), service users (9000)
+      et gateway (9100). L'état de PostgreSQL est déduit : le service users lit la base à
+      chaque appel de /users, donc une base arrêtée avec un service users vivant s'affiche
+      « arrêtée ». La cohérence compare, pour chaque file, l'identifiant et une empreinte du
+      contenu de chaque message en attente ; un écart n'est signalé que s'il persiste à deux
+      relevés consécutifs, pour ignorer un acquittement encore en route entre deux brokers.
+    </footer>
+
+  </div>
+
+<script>
+  const BROKERS = [
+    { name: "broker1", url: "http://localhost:8001" },
+    { name: "broker2", url: "http://localhost:8002" },
+    { name: "broker3", url: "http://localhost:8003" },
+  ];
+  const USERS_URL = "http://localhost:9000";
+  const GATEWAY_URL = "http://localhost:9100";
+
+  const INTERVAL_MS = 2000;
+  const TIMEOUT_MS = 2000;
+  const MAX_EVENTS = 40;
+  const MAX_QUEUES_SHOWN = 6;
+  const MAX_PROBLEMS_SHOWN = 8;
+
+  const $ = (id) => document.getElementById(id);
+
+  // All dynamic text goes through textContent, never innerHTML: queue names
+  // contain user names, which anybody can choose freely.
+  function el(tag, className, text) {
+    const element = document.createElement(tag);
+
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+
+    return element;
+  }
+
+  /* ---------- measuring ---------- */
+
+  async function probe(url) {
+    const started = performance.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        cache: "no-store",
+      });
+
+      const ms = Math.round(performance.now() - started);
+
+      if (!response.ok) {
+        return { up: false, ms, error: "HTTP " + response.status };
+      }
+
+      return { up: true, ms, data: await response.json() };
+
+    } catch (error) {
+      return { up: false, error: "pas de réponse" };
+
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /* ---------- event log ---------- */
+
+  const events = [];
+  const lastState = {};
+  let lastConsistency = null;
+  let prevProblemKeys = new Set();
+
+  function logEvent(kind, text) {
+    events.unshift({ time: new Date(), kind, text });
+
+    if (events.length > MAX_EVENTS) events.pop();
+  }
+
+  // Only a change between "up" and "down" is an event: "unknown" is not.
+  function track(key, label, state) {
+    const previous = lastState[key];
+
+    if (previous === "up" && state === "down") {
+      logEvent("bad", label + " ne répond plus");
+    } else if (previous === "down" && state === "up") {
+      logEvent("ok", label + " est de nouveau disponible");
+    }
+
+    lastState[key] = state;
+  }
+
+  function trackConsistency(state, confirmedCount) {
+    if (lastConsistency !== null && lastConsistency !== state) {
+      if (state === "bad") {
+        logEvent(
+          "bad",
+          "Incohérence détectée : " + confirmedCount +
+          " message(s) absent(s) ou différent(s) entre les brokers"
+        );
+      } else if (state === "ok" && lastConsistency === "bad") {
+        logEvent("ok", "Les brokers sont de nouveau cohérents");
+      }
+    }
+
+    lastConsistency = state;
+  }
+
+  /* ---------- consistency between brokers ---------- */
+
+  function computeConsistency(results) {
+    const reachable = results.filter(
+      (r) => r.snapshot.up && r.snapshot.data && r.snapshot.data.pending
+    );
+
+    const names = reachable.map((r) => r.name);
+    const index = new Map();
+
+    for (const r of reachable) {
+      for (const [queue, messages] of Object.entries(r.snapshot.data.pending)) {
+        for (const [id, digest] of Object.entries(messages)) {
+          const key = queue + "\u0000" + id;
+
+          if (!index.has(key)) index.set(key, { queue, id, digests: {} });
+
+          index.get(key).digests[r.name] = digest;
+        }
+      }
+    }
+
+    const problems = [];
+
+    for (const [key, item] of index) {
+      const missingOn = names.filter((n) => item.digests[n] === undefined);
+      const different = new Set(Object.values(item.digests)).size > 1;
+
+      if (missingOn.length || different) {
+        problems.push({ key, queue: item.queue, id: item.id, missingOn, different });
+      }
+    }
+
+    return { verifiable: names.length >= 2, names, total: index.size, problems };
+  }
+
+  /* ---------- drawing ---------- */
+
+  function makeCard(state, title, badgeText) {
+    const card = el("div", "card " + state);
+    const head = el("div", "card-head");
+
+    head.appendChild(el("span", "card-title", title));
+    head.appendChild(el("span", "badge " + state, badgeText));
+    card.appendChild(head);
+
+    return card;
+  }
+
+  function addLine(card, text, className) {
+    card.appendChild(el("div", "line" + (className ? " " + className : ""), text));
+  }
+
+  function renderSummary(items) {
+    const box = $("summary");
+    box.textContent = "";
+
+    for (const item of items) {
+      box.appendChild(el("span", "chip " + item.state, item.text));
+    }
+  }
+
+  function renderServices(services) {
+    const box = $("services");
+    box.textContent = "";
+
+    for (const s of services) {
+      const card = makeCard(s.state, s.name, s.badge);
+
+      for (const line of s.lines) addLine(card, line.text, line.muted ? "muted" : "");
+
+      box.appendChild(card);
+    }
+  }
+
+  function renderBrokers(results) {
+    const box = $("brokers");
+    box.textContent = "";
+
+    for (const r of results) {
+      if (!r.stats.up) {
+        const card = makeCard("bad", r.name, "ARRÊTÉ");
+        addLine(card, "Aucune réponse (" + (r.stats.error || "erreur") + ").", "muted");
+        box.appendChild(card);
+        continue;
+      }
+
+      const data = r.stats.data;
+      const queues = Object.entries(data.queues || {}).sort((a, b) => b[1] - a[1]);
+      const pending = queues.reduce((sum, q) => sum + q[1], 0);
+
+      const card = makeCard("ok", r.name, "EN LIGNE");
+
+      addLine(card, "Réponse en " + r.stats.ms + " ms");
+      addLine(card, pending + " message(s) en attente");
+      addLine(card, (data.in_flight || 0) + " en cours de traitement");
+      addLine(card, "Stockage durable : " + (data.persistent ? "oui" : "non"));
+
+      if (queues.length) {
+        const list = el("div", "queues");
+
+        for (const [name, count] of queues.slice(0, MAX_QUEUES_SHOWN)) {
+          const row = el("div", "queue-row");
+          row.appendChild(el("span", "queue-name", name));
+          row.appendChild(el("span", "", String(count)));
+          list.appendChild(row);
+        }
+
+        if (queues.length > MAX_QUEUES_SHOWN) {
+          list.appendChild(
+            el("div", "line muted", "... et " + (queues.length - MAX_QUEUES_SHOWN) + " autre(s) file(s)")
+          );
+        }
+
+        card.appendChild(list);
+      }
+
+      box.appendChild(card);
+    }
+  }
+
+  function renderConsistency(current, confirmed, state) {
+    const box = $("consistency");
+    box.textContent = "";
+
+    const titles = {
+      ok: "COHÉRENT",
+      bad: "INCOHÉRENT",
+      warn: "VÉRIFICATION",
+      unk: "IMPOSSIBLE",
+    };
+
+    const card = makeCard(state, "Messages en attente", titles[state]);
+
+    if (state === "unk") {
+      addLine(card, "Moins de deux brokers joignables : rien à comparer.", "muted");
+
+    } else if (state === "ok") {
+      addLine(
+        card,
+        current.total + " message(s) comparé(s) sur " + current.names.join(", ") + " : identiques."
+      );
+
+    } else if (state === "warn") {
+      addLine(
+        card,
+        "Un écart vient d'être vu ; nouvelle vérification en cours (il peut disparaître tout seul)."
+      );
+
+    } else {
+      addLine(card, confirmed.length + " message(s) absent(s) ou différent(s) :");
+
+      const missingByBroker = {};
+
+      for (const p of confirmed) {
+        for (const n of p.missingOn) missingByBroker[n] = (missingByBroker[n] || 0) + 1;
+      }
+
+      for (const [name, count] of Object.entries(missingByBroker)) {
+        addLine(card, name + " : " + count + " message(s) manquant(s)");
+      }
+
+      for (const p of confirmed.slice(0, MAX_PROBLEMS_SHOWN)) {
+        const detail = p.missingOn.length
+          ? "absent de " + p.missingOn.join(", ")
+          : "contenu différent";
+
+        card.appendChild(
+          el("div", "problem", "file " + p.queue + ", message " + p.id.slice(0, 8) + "... : " + detail)
+        );
+      }
+
+      if (confirmed.length > MAX_PROBLEMS_SHOWN) {
+        addLine(card, "... et " + (confirmed.length - MAX_PROBLEMS_SHOWN) + " autre(s)", "muted");
+      }
+    }
+
+    box.appendChild(card);
+  }
+
+  function renderLog() {
+    const box = $("log");
+    box.textContent = "";
+
+    for (const event of events) {
+      const row = el("div", "event " + event.kind);
+      row.appendChild(el("span", "time", event.time.toLocaleTimeString("fr-FR")));
+      row.appendChild(el("span", "text", event.text));
+      box.appendChild(row);
+    }
+  }
+
+  /* ---------- one refresh ---------- */
+
+  async function refresh() {
+    const [brokerResults, usersAlive, usersList, gatewayAlive] = await Promise.all([
+      Promise.all(
+        BROKERS.map(async (b) => {
+          const stats = await probe(b.url + "/stats");
+          const snapshot = stats.up ? await probe(b.url + "/snapshot") : { up: false };
+
+          return { name: b.name, stats, snapshot };
+        })
+      ),
+      probe(USERS_URL + "/openapi.json"),
+      probe(USERS_URL + "/users"),
+      probe(GATEWAY_URL + "/openapi.json"),
+    ]);
+
+    /* services */
+
+    const gatewayState = gatewayAlive.up ? "up" : "down";
+    const usersState = usersAlive.up ? "up" : "down";
+
+    // The users service reads the database on /users: if the service is alive
+    // but /users fails, the database is the problem.
+    const postgresState = usersList.up ? "up" : (usersAlive.up ? "down" : "unknown");
+
+    for (const b of brokerResults) track(b.name, b.name, b.stats.up ? "up" : "down");
+
+    track("gateway", "La gateway", gatewayState);
+    track("users", "Le service users", usersState);
+    track("postgres", "PostgreSQL", postgresState);
+
+    const userCount = usersList.up && usersList.data && Array.isArray(usersList.data.users)
+      ? usersList.data.users.length
+      : null;
+
+    renderServices([
+      {
+        name: "Gateway (chat)",
+        state: gatewayState === "up" ? "ok" : "bad",
+        badge: gatewayState === "up" ? "EN LIGNE" : "ARRÊTÉE",
+        lines: gatewayAlive.up
+          ? [{ text: "Réponse en " + gatewayAlive.ms + " ms" }, { text: "WebSocket et API sur le port 9100", muted: true }]
+          : [{ text: "Aucune réponse : le chat est indisponible.", muted: true }],
+      },
+      {
+        name: "Service users",
+        state: usersState === "up" ? "ok" : "bad",
+        badge: usersState === "up" ? "EN LIGNE" : "ARRÊTÉ",
+        lines: usersAlive.up
+          ? [
+              { text: "Réponse en " + usersAlive.ms + " ms" },
+              { text: userCount === null ? "Liste des comptes indisponible" : userCount + " compte(s) enregistré(s)" },
+            ]
+          : [{ text: "Aucune réponse : connexion et inscription impossibles.", muted: true }],
+      },
+      {
+        name: "PostgreSQL",
+        state: postgresState === "up" ? "ok" : postgresState === "down" ? "bad" : "unk",
+        badge: postgresState === "up" ? "EN LIGNE" : postgresState === "down" ? "ARRÊTÉE" : "INCONNU",
+        lines:
+          postgresState === "up"
+            ? [{ text: "Lue avec succès par le service users" }, { text: "Comptes, historique, fichiers", muted: true }]
+            : postgresState === "down"
+              ? [{ text: "Le service users répond mais ne peut plus lire la base.", muted: true }]
+              : [{ text: "Impossible à déduire : le service users ne répond pas.", muted: true }],
+      },
+    ]);
+
+    /* brokers */
+
+    renderBrokers(brokerResults);
+
+    /* consistency (a gap must be seen twice in a row to count) */
+
+    const current = computeConsistency(brokerResults);
+    const confirmed = current.problems.filter((p) => prevProblemKeys.has(p.key));
+
+    prevProblemKeys = new Set(current.problems.map((p) => p.key));
+
+    let consistency = "ok";
+
+    if (!current.verifiable) consistency = "unk";
+    else if (confirmed.length) consistency = "bad";
+    else if (current.problems.length) consistency = "warn";
+
+    trackConsistency(consistency, confirmed.length);
+    renderConsistency(current, confirmed, consistency);
+
+    /* summary */
+
+    const brokersUp = brokerResults.filter((b) => b.stats.up).length;
+    const servicesUp = [gatewayState, usersState].filter((s) => s === "up").length;
+
+    renderSummary([
+      {
+        state: brokersUp === BROKERS.length ? "ok" : brokersUp === 0 ? "bad" : "warn",
+        text: "Brokers " + brokersUp + "/" + BROKERS.length,
+      },
+      {
+        state: servicesUp === 2 ? "ok" : servicesUp === 0 ? "bad" : "warn",
+        text: "Services " + servicesUp + "/2",
+      },
+      {
+        state: postgresState === "up" ? "ok" : postgresState === "down" ? "bad" : "unk",
+        text: "PostgreSQL " + (postgresState === "up" ? "OK" : postgresState === "down" ? "arrêtée" : "inconnu"),
+      },
+      {
+        state: consistency === "unk" ? "unk" : consistency,
+        text: "Cohérence " + ({ ok: "OK", bad: "rompue", warn: "à vérifier", unk: "inconnue" }[consistency]),
+      },
+    ]);
+
+    $("updated").textContent =
+      "Dernière mise à jour : " + new Date().toLocaleTimeString("fr-FR") +
+      " (toutes les " + INTERVAL_MS / 1000 + " s)";
+
+    renderLog();
+  }
+
+  async function loop() {
+    try {
+      await refresh();
+    } catch (error) {
+      console.error("Refresh failed:", error);
+    }
+
+    setTimeout(loop, INTERVAL_MS);
+  }
+
+  logEvent("info", "Supervision démarrée");
+  loop();
+</script>
+
+</body>
+</html>

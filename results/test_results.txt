@@ -1,0 +1,108 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.10.11, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\THINKPAD\Documents\messaging-system\venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\THINKPAD\Documents\messaging-system
+configfile: pytest.ini
+testpaths: tests
+plugins: anyio-4.16.0
+collecting ... collected 73 items
+
+tests/test_broker.py::test_publish_and_consume PASSED                    [  1%]
+tests/test_broker.py::test_empty_queue_returns_404 PASSED                [  2%]
+tests/test_broker.py::test_fifo_order PASSED                             [  4%]
+tests/test_broker.py::test_ack_removes_message_from_in_flight PASSED     [  5%]
+tests/test_broker.py::test_ack_unknown_message_is_ignored PASSED         [  6%]
+tests/test_broker.py::test_ack_removes_a_message_that_is_still_queued PASSED [  8%]
+tests/test_broker.py::test_duplicate_message_id_is_ignored PASSED        [  9%]
+tests/test_broker.py::test_redelivery_after_timeout PASSED               [ 10%]
+tests/test_broker.py::test_message_survives_restart PASSED               [ 12%]
+tests/test_broker.py::test_acked_message_is_not_recovered PASSED         [ 13%]
+tests/test_broker.py::test_unacked_message_comes_back_after_restart PASSED [ 15%]
+tests/test_broker.py::test_snapshot_lists_pending_messages_with_a_fingerprint PASSED [ 16%]
+tests/test_broker.py::test_snapshot_forgets_acknowledged_messages PASSED [ 17%]
+tests/test_cluster.py::test_a_message_published_on_any_broker_reaches_all_brokers PASSED [ 19%]
+tests/test_cluster.py::test_an_acknowledgement_is_replicated_to_the_other_brokers PASSED [ 20%]
+tests/test_cluster.py::test_chat_keeps_working_while_the_main_broker_is_down PASSED [ 21%]
+tests/test_cluster.py::test_messages_survive_a_broker_restart PASSED     [ 23%]
+tests/test_cluster.py::test_brokers_hold_identical_messages_after_replication PASSED [ 24%]
+tests/test_cluster.py::test_a_broker_that_missed_messages_is_detected PASSED [ 26%]
+tests/test_consistency.py::test_identical_brokers_are_consistent PASSED  [ 27%]
+tests/test_consistency.py::test_empty_brokers_are_consistent PASSED      [ 28%]
+tests/test_consistency.py::test_a_message_missing_on_one_broker_is_reported PASSED [ 30%]
+tests/test_consistency.py::test_same_id_with_different_content_is_reported PASSED [ 31%]
+tests/test_consistency.py::test_an_unreachable_broker_is_left_out_of_the_comparison PASSED [ 32%]
+tests/test_consistency.py::test_with_fewer_than_two_reachable_brokers_nothing_can_be_verified PASSED [ 34%]
+tests/test_consistency.py::test_only_queues_limits_the_comparison PASSED [ 35%]
+tests/test_gateway.py::test_websocket_rejects_an_invalid_token PASSED    [ 36%]
+tests/test_gateway.py::test_presence_snapshot_is_sent_on_connect PASSED  [ 38%]
+tests/test_gateway.py::test_presence_updates_when_users_connect_and_leave PASSED [ 39%]
+tests/test_gateway.py::test_message_is_delivered_to_the_recipient PASSED [ 41%]
+tests/test_gateway.py::test_recipient_that_is_offline_gets_the_message_later PASSED [ 42%]
+tests/test_gateway.py::test_delivery_and_read_receipts PASSED            [ 43%]
+tests/test_gateway.py::test_only_the_recipient_can_acknowledge_a_message PASSED [ 45%]
+tests/test_gateway.py::test_cannot_message_yourself PASSED               [ 46%]
+tests/test_gateway.py::test_special_characters_are_kept_as_plain_text PASSED [ 47%]
+tests/test_gateway.py::test_messages_are_stored_in_history_in_order PASSED [ 49%]
+tests/test_gateway.py::test_history_is_private PASSED                    [ 50%]
+tests/test_gateway.py::test_history_requires_a_valid_token PASSED        [ 52%]
+tests/test_gateway.py::test_block_prevents_messages_in_both_directions PASSED [ 53%]
+tests/test_gateway.py::test_block_status_and_unblock PASSED              [ 54%]
+tests/test_gateway.py::test_cannot_block_yourself PASSED                 [ 56%]
+tests/test_gateway.py::test_blocking_requires_a_valid_token PASSED       [ 57%]
+tests/test_gateway.py::test_only_the_sender_can_delete_for_everyone PASSED [ 58%]
+tests/test_gateway.py::test_delete_for_me_hides_the_message_only_for_me PASSED [ 60%]
+tests/test_gateway.py::test_delete_requests_are_validated PASSED         [ 61%]
+tests/test_gateway.py::test_a_deleted_message_is_never_delivered PASSED  [ 63%]
+tests/test_gateway.py::test_file_upload_and_download PASSED              [ 64%]
+tests/test_gateway.py::test_recipient_receives_the_file_message_over_websocket PASSED [ 65%]
+tests/test_gateway.py::test_unsupported_file_type_is_rejected PASSED     [ 67%]
+tests/test_gateway.py::test_empty_file_is_rejected PASSED                [ 68%]
+tests/test_gateway.py::test_file_larger_than_10_mb_is_rejected PASSED    [ 69%]
+tests/test_gateway.py::test_cannot_send_a_file_to_yourself PASSED        [ 71%]
+tests/test_gateway.py::test_file_name_is_sanitised PASSED                [ 72%]
+tests/test_gateway.py::test_blocked_users_cannot_send_files PASSED       [ 73%]
+tests/test_gateway.py::test_upload_requires_a_valid_token PASSED         [ 75%]
+tests/test_gateway.py::test_attachment_of_a_deleted_message_is_gone PASSED [ 76%]
+tests/test_gateway.py::test_a_duplicate_of_a_delivered_message_is_not_delivered_again PASSED [ 78%]
+tests/test_integration.py::test_message_is_replicated_to_all_brokers PASSED [ 79%]
+tests/test_integration.py::test_all_brokers_are_alive PASSED             [ 80%]
+tests/test_users.py::test_register_creates_an_account PASSED             [ 82%]
+tests/test_users.py::test_registering_the_same_name_twice_is_rejected PASSED [ 83%]
+tests/test_users.py::test_short_password_is_rejected PASSED              [ 84%]
+tests/test_users.py::test_empty_username_is_rejected PASSED              [ 86%]
+tests/test_users.py::test_usernames_are_case_insensitive PASSED          [ 87%]
+tests/test_users.py::test_login_returns_a_token PASSED                   [ 89%]
+tests/test_users.py::test_wrong_password_is_rejected PASSED              [ 90%]
+tests/test_users.py::test_unknown_user_is_rejected PASSED                [ 91%]
+tests/test_users.py::test_each_login_gives_a_different_token PASSED      [ 93%]
+tests/test_users.py::test_verify_accepts_a_valid_token PASSED            [ 94%]
+tests/test_users.py::test_verify_rejects_an_invalid_token PASSED         [ 95%]
+tests/test_users.py::test_verify_rejects_an_empty_token PASSED           [ 97%]
+tests/test_users.py::test_user_list_contains_registered_users PASSED     [ 98%]
+tests/test_users.py::test_sql_injection_in_the_username_is_harmless PASSED [100%]
+
+============================== warnings summary ===============================
+venv\lib\site-packages\fastapi\testclient.py:1
+  C:\Users\THINKPAD\Documents\messaging-system\venv\lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+main.py:288
+  C:\Users\THINKPAD\Documents\messaging-system\main.py:288: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+venv\lib\site-packages\fastapi\applications.py:4723
+  C:\Users\THINKPAD\Documents\messaging-system\venv\lib\site-packages\fastapi\applications.py:4723: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================== 73 passed, 3 warnings in 77.53s (0:01:17) ==================

@@ -1,0 +1,116 @@
+services:
+  broker1:
+    build: .
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    environment:
+      - PEERS=http://broker2:8000,http://broker3:8000
+      - DB_PATH=/data/broker.db
+    volumes:
+      - broker1-data:/data
+    ports:
+      - "8001:8000"
+
+  broker2:
+    build: .
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    environment:
+      - PEERS=http://broker1:8000,http://broker3:8000
+      - DB_PATH=/data/broker.db
+    volumes:
+      - broker2-data:/data
+    ports:
+      - "8002:8000"
+
+  broker3:
+    build: .
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    environment:
+      - PEERS=http://broker1:8000,http://broker2:8000
+      - DB_PATH=/data/broker.db
+    volumes:
+      - broker3-data:/data
+    ports:
+      - "8003:8000"
+
+  # Only used for measurements: same code and same storage as the other
+  # brokers, but with NO peers, so it shows the cost of replication.
+  # Start it with:  docker compose --profile bench up -d broker-solo
+  broker-solo:
+    build: .
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    environment:
+      - DB_PATH=/data/broker.db
+    volumes:
+      - solo-data:/data
+    ports:
+      - "8004:8000"
+    profiles: ["bench"]
+
+  producer:
+    build: .
+    command: python producer.py
+    environment:
+      - PYTHONUNBUFFERED=1
+      - BROKER_URLS=http://broker1:8000,http://broker2:8000,http://broker3:8000
+    depends_on:
+      - broker1
+    restart: on-failure
+
+  consumer:
+    build: .
+    command: python consumer.py
+    environment:
+      - PYTHONUNBUFFERED=1
+      - BROKER_URLS=http://broker1:8000,http://broker2:8000,http://broker3:8000
+    depends_on:
+      - broker1
+    restart: on-failure
+
+  postgres:
+    image: postgres:16
+    environment:
+      - POSTGRES_USER=chat
+      - POSTGRES_PASSWORD=chatpass
+      - POSTGRES_DB=chatdb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chat -d chatdb"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  users:
+    build: .
+    command: uvicorn users_service:app --host 0.0.0.0 --port 9000
+    environment:
+      - DATABASE_URL=postgresql://chat:chatpass@postgres:5432/chatdb
+    ports:
+      - "9000:9000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  gateway:
+    build: .
+    command: uvicorn gateway:app --host 0.0.0.0 --port 9100
+    environment:
+      - USERS_URL=http://users:9000
+      - BROKER_URLS=http://broker1:8000,http://broker2:8000,http://broker3:8000
+      - DATABASE_URL=postgresql://chat:chatpass@postgres:5432/chatdb
+      - UPLOAD_DIR=/app/uploads
+    ports:
+      - "9100:9100"
+    volumes:
+      - uploaded_files:/app/uploads
+    depends_on:
+      - users
+      - broker1
+
+volumes:
+  pgdata:
+  uploaded_files:
+  broker1-data:
+  broker2-data:
+  broker3-data:
+  solo-data:
