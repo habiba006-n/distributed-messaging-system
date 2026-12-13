@@ -12,8 +12,8 @@ Un système de messagerie distribué en deux couches :
    Les messages du chat voyagent par le broker, qui leur apporte sa tolérance aux pannes.
 
 <p align="center">
-  <img src="docs/images/accueil.png" alt="Page d'accueil" width="49%">
-  <img src="docs/images/connexion.png" alt="Connexion" width="49%">
+  <img src="images/accueil.png" alt="Page d'accueil" width="49%">
+  <img src="images/connexion.png" alt="Connexion" width="49%">
 </p>
 <p align="center"><em>Page d'accueil · Connexion</em></p>
 
@@ -161,23 +161,23 @@ sequenceDiagram
 ### Aperçu de l'application
 
 <p align="center">
-  <img src="docs/images/contacts.png" alt="Liste des contacts" width="49%">
-  <img src="docs/images/piece-jointe.png" alt="Aperçu d'une pièce jointe" width="49%">
+  <img src="images/contacts.png" alt="Liste des contacts" width="49%">
+  <img src="images/piece-jointe.png" alt="Aperçu d'une pièce jointe" width="49%">
 </p>
 <p align="center"><em>Liste des contacts · Aperçu d'une pièce jointe</em></p>
 <p align="center">
-  <img src="docs/images/chat-sombre.png" alt="Mode sombre" width="49%">
-  <img src="docs/images/chat-clair.png" alt="Mode clair" width="49%">
+  <img src="images/chat-sombre.png" alt="Mode sombre" width="49%">
+  <img src="images/chat-clair.png" alt="Mode clair" width="49%">
 </p>
 <p align="center"><em>Mode sombre · Mode clair</em></p>
 <p align="center">
-  <img src="docs/images/blocage.png" alt="Contact bloqué" width="49%">
-  <img src="docs/images/suppression.png" alt="Suppression d'un message" width="49%">
+  <img src="images/blocage.png" alt="Contact bloqué" width="49%">
+  <img src="images/suppression.png" alt="Suppression d'un message" width="49%">
 </p>
 <p align="center"><em>Contact bloqué · Suppression d'un message</em></p>
 <p align="center">
-  <img src="docs/images/message-envoye.png" alt="Cercle vide : pas encore reçu" width="49%">
-  <img src="docs/images/messages-lus.png" alt="Cercles pleins : lus" width="49%">
+  <img src="images/message-envoye.png" alt="Cercle vide : pas encore reçu" width="49%">
+  <img src="images/messages-lus.png" alt="Cercles pleins : lus" width="49%">
 </p>
 <p align="center"><em>Cercle vide : pas encore reçu · Cercles pleins : lus</em></p>
 
@@ -294,12 +294,12 @@ directement les services toutes les 2 secondes et affiche :
 C'est l'écran à montrer pendant les scénarios de panne ci-dessus.
 
 <p align="center">
-  <img src="docs/images/dashboard-ok.png" alt="Tous les services en ligne" width="49%">
-  <img src="docs/images/dashboard-broker1-arrete.png" alt="broker1 arrêté" width="49%">
+  <img src="images/dashboard-ok.png" alt="Tous les services en ligne" width="49%">
+  <img src="images/dashboard-broker1-arrete.png" alt="broker1 arrêté" width="49%">
 </p>
 <p align="center"><em>Tous les services en ligne · broker1 arrêté</em></p>
 <p align="center">
-  <img src="docs/images/gateway-arretee.png" alt="Gateway arrêtée : reconnexion et message non remis" width="70%">
+  <img src="images/gateway-arretee.png" alt="Gateway arrêtée : reconnexion et message non remis" width="70%">
 </p>
 <p align="center"><em>Gateway arrêtée : reconnexion et message non remis</em></p>
 
@@ -349,7 +349,7 @@ Résultats du run 1 (une seule machine) :
 | 10 | 57,3 msg/s | 141,5 msg/s | 2,5 | 173,4 ms / 69,2 ms |
 
 <p align="center">
-  <img src="docs/images/benchmark.png" alt="Débit et latence, avec et sans réplication" width="70%">
+  <img src="images/benchmark.png" alt="Débit et latence, avec et sans réplication" width="70%">
 </p>
 <p align="center"><em>Débit et latence, avec et sans réplication</em></p>
 
@@ -361,7 +361,7 @@ méthode : [`results/benchmark_results.md`](results/benchmark_results.md).
 prennent environ 2 s, ce qui correspond au délai d'attente du pair arrêté.
 
 <p align="center">
-  <img src="docs/images/failover.png" alt="Sortie de failover_test.py" width="70%">
+  <img src="images/failover.png" alt="Sortie de failover_test.py" width="70%">
 </p>
 <p align="center"><em>Sortie de failover_test.py</em></p>
 
