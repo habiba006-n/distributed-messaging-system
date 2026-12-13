@@ -11,22 +11,50 @@ Un système de messagerie distribué en deux couches :
    historique, statuts de livraison, blocage, suppression de messages et partage de fichiers.
    Les messages du chat voyagent par le broker, qui leur apporte sa tolérance aux pannes.
 
+<p align="center">
+  <img src="docs/images/accueil.png" alt="Page d'accueil" width="49%">
+  <img src="docs/images/connexion.png" alt="Connexion" width="49%">
+</p>
+<p align="center"><em>Page d'accueil · Connexion</em></p>
+
+## Sommaire
+
+1. [Architecture](#1-architecture)
+2. [Prérequis](#2-prérequis)
+3. [Lancer le projet](#3-lancer-le-projet)
+4. [Tests](#4-tests)
+5. [Scénarios de panne](#5-scénarios-de-panne-démonstration)
+6. [Mesures de performance](#6-mesures-de-performance)
+7. [Limites connues](#7-limites-connues)
+8. [Technologies](#8-technologies)
+9. [Structure du dépôt](#9-structure-du-dépôt)
+10. [Équipe](#10-équipe)
+
 ## 1. Architecture
 
-```
- Navigateur ◄── WebSocket / HTTP ──► Gateway (:9100) ────► Users Service (:9000)
- (frontend)                              │  │                     │
-                                         │  └──────► PostgreSQL ◄─┘
-                                         │      (comptes, jetons, historique,
-                          REST + failover│       statuts, blocages, fichiers)
-                                         ▼
-                  ┌─────────┐   ┌─────────┐   ┌─────────┐
-                  │ broker1 │◄─►│ broker2 │◄─►│ broker3 │    chaque broker :
-                  │  :8001  │   │  :8002  │   │  :8003  │    files en mémoire
-                  └─────────┘   └─────────┘   └─────────┘    + fichier SQLite
-                       ▲   réplication des messages et des acquittements
-                       │
-        producer / consumer (démonstration, file « orders »)
+```mermaid
+flowchart TB
+    B["Navigateur (frontend)"]
+    G["Gateway :9100"]
+    U["Service users :9000"]
+    DB[("PostgreSQL")]
+    subgraph C["Cluster de brokers : files en mémoire + SQLite"]
+        direction LR
+        B1["broker1 :8001"] <--> B2["broker2 :8002"] <--> B3["broker3 :8003"]
+        B1 <--> B3
+    end
+    P["producer / consumer (file orders)"]
+    D["dashboard.html"]
+    B <-->|"WebSocket / HTTP"| G
+    B -->|"inscription, connexion"| U
+    G -->|"vérification du jeton"| U
+    G -->|"historique, statuts"| DB
+    U --> DB
+    G <-->|"REST + basculement"| C
+    P <--> C
+    D -.->|"supervision"| C
+    D -.-> G
+    D -.-> U
 ```
 
 | Service | Rôle | Port hôte |
@@ -45,7 +73,8 @@ Un système de messagerie distribué en deux couches :
   (`GET /queues/{nom}/messages`, `404` si la file est vide), acquitter
   (`POST /messages/{id}/ack`), statistiques (`GET /stats`). Une vue en lecture seule
   (`GET /snapshot`) donne l'identifiant et une empreinte de chaque message en attente,
-  pour comparer les brokers entre eux (voir `consistency_check.py`).
+  pour comparer les brokers entre eux (voir `consistency_check.py`). `GET /export` fournit les
+  messages en attente complets à un broker qui redémarre.
 - **At-least-once** : un message consommé reste « en vol » jusqu'à son `ack`. Sans `ack`
   au bout de 10 secondes, il est remis en tête de la file.
 - **Réplication entre pairs** : un message publié sur n'importe quel broker est copié de
@@ -57,6 +86,10 @@ Un système de messagerie distribué en deux couches :
 - **Stockage durable** : chaque broker écrit le message dans son fichier SQLite avant de
   répondre, le supprime à l'acquittement et recharge ce qui reste au démarrage (les messages
   en vol non acquittés reviennent donc dans la file).
+- **Resynchronisation au redémarrage** : un broker qui redémarre lit les messages en attente
+  de ses pairs, ajoute ceux qu'il a manqués et retire ceux acquittés ailleurs (seulement si
+  tous les pairs ont répondu, pour ne jamais perdre un message qu'il est seul à détenir).
+
 - **Basculement côté clients** : le producer, le consumer et la gateway connaissent la liste
   des trois brokers et passent au suivant quand l'un ne répond plus (la gateway retient le
   dernier broker qui a répondu, le consumer ignore pendant 5 s un broker en panne).
@@ -75,14 +108,78 @@ Un système de messagerie distribué en deux couches :
 - **Statuts** : `SENT`, `DELIVERED`, `READ`. Les deux derniers sont confirmés par
   l'application du destinataire (et non par le broker), enregistrés en base puis notifiés
   à l'expéditeur.
+  | Indicateur | Statut | Signification |
+  |---|---|---|
+  | ○ cercle vide | `SENT` | message enregistré, pas encore reçu |
+  | ◐ moitié orange, moitié blanc | `DELIVERED` | reçu, pas encore lu |
+  | ● cercle orange plein | `READ` | lu par le destinataire |
+
 - **Autres fonctions** : présence (en ligne / hors ligne), historique, blocage et
   déblocage, suppression « pour moi » ou « pour tous » (réservée à l'expéditeur), séparateurs
-  de date, partage de fichiers (10 Mo maximum, liste d'extensions autorisées).
+  de date, partage de fichiers (10 Mo maximum, liste d'extensions autorisées) avec aperçu
+  et légende, recherche de contact, badge de messages non lus, mode clair / sombre.
 - **Sécurité** : les droits (blocage, suppression, accès aux fichiers) sont vérifiés **côté
   serveur** ; les requêtes SQL sont paramétrées ; les mots de passe sont stockés hachés
   (PBKDF2-HMAC-SHA256, 100 000 itérations, sel aléatoire) ; le navigateur affiche les textes
   avec `textContent`, jamais en HTML. Les mesures, leurs tests et les limites sont détaillés
   dans [`SECURITY.md`](SECURITY.md).
+
+### Parcours d'un message
+
+Exemple avec broker1 arrêté :
+
+```mermaid
+sequenceDiagram
+    participant A as Alice
+    participant G as Gateway
+    participant DB as PostgreSQL
+    participant B1 as broker1 (arrêté)
+    participant B2 as broker2
+    participant B3 as broker3
+    participant Bob
+    A->>G: message (WebSocket)
+    G->>DB: enregistrer (SENT, non publié)
+    G-xB1: publier dans inbox-bob
+    G->>B2: publier (basculement)
+    B2->>B3: répliquer
+    B2-->>G: published
+    G->>DB: marquer publié
+    G-->>A: message accepté ○
+    G->>B2: consommer
+    B2-->>G: message
+    G->>Bob: pousser (WebSocket)
+    G->>B2: ack
+    B2->>B3: répliquer l'ack
+    Bob->>G: reçu
+    G->>DB: DELIVERED
+    G-->>A: ◐
+    Bob->>G: lu
+    G->>DB: READ
+    G-->>A: ●
+```
+
+### Aperçu de l'application
+
+<p align="center">
+  <img src="docs/images/contacts.png" alt="Liste des contacts" width="49%">
+  <img src="docs/images/piece-jointe.png" alt="Aperçu d'une pièce jointe" width="49%">
+</p>
+<p align="center"><em>Liste des contacts · Aperçu d'une pièce jointe</em></p>
+<p align="center">
+  <img src="docs/images/chat-sombre.png" alt="Mode sombre" width="49%">
+  <img src="docs/images/chat-clair.png" alt="Mode clair" width="49%">
+</p>
+<p align="center"><em>Mode sombre · Mode clair</em></p>
+<p align="center">
+  <img src="docs/images/blocage.png" alt="Contact bloqué" width="49%">
+  <img src="docs/images/suppression.png" alt="Suppression d'un message" width="49%">
+</p>
+<p align="center"><em>Contact bloqué · Suppression d'un message</em></p>
+<p align="center">
+  <img src="docs/images/message-envoye.png" alt="Cercle vide : pas encore reçu" width="49%">
+  <img src="docs/images/messages-lus.png" alt="Cercles pleins : lus" width="49%">
+</p>
+<p align="center"><em>Cercle vide : pas encore reçu · Cercles pleins : lus</em></p>
 
 ## 2. Prérequis
 
@@ -119,7 +216,7 @@ Voir le contenu de la base : `docker compose exec postgres psql -U chat -d chatd
 
 ### Utiliser le chat
 
-1. Ouvrir `frontend/index.html`, onglet **Register**, créer un compte.
+1. Ouvrir `frontend/index.html`, onglet **Créer un compte**, créer un compte.
 2. Pour simuler un second utilisateur, ouvrir **un deuxième onglet** (la session est propre
    à chaque onglet) et créer un autre compte.
 3. Choisir un contact dans la liste de gauche et écrire. Le bouton 📎 envoie un fichier ;
@@ -173,10 +270,12 @@ Observer `dashboard.html` pendant ces manipulations. Remettre en marche : `docke
 |---|---|---|
 | Consumer arrêté | `docker compose stop consumer` | Les messages s'accumulent sans être perdus (`/stats`) ; ils sont traités au redémarrage |
 | **Broker principal arrêté** | `docker compose stop broker1` | Producer, consumer et gateway passent à broker2 ; le chat continue (test automatique) |
-| Broker redémarré | `docker compose restart broker1` | Il recharge ses messages depuis son fichier SQLite (test automatique) |
-| Gateway arrêtée | `docker compose stop gateway` | Le navigateur affiche « Reconnecting... » et se reconnecte seul au redémarrage |
+| Deux brokers arrêtés | `docker compose stop broker1 broker2` | Les messages passent par broker3, avec des publications plus lentes |
+| Trois brokers arrêtés | `docker compose stop broker1 broker2 broker3` | Le message est enregistré (cercle vide), puis publié au retour des brokers |
+| Broker redémarré | `docker compose restart broker1` | Il recharge son fichier SQLite et se resynchronise avec ses pairs |
+| Gateway arrêtée | `docker compose stop gateway` | Le navigateur affiche « Reconnexion... » et se reconnecte seul au redémarrage ; un message envoyé pendant la panne est marqué « non remis » et doit être renvoyé |
 | Service users arrêté | `docker compose stop users` | Connexion, inscription et nouvelles connexions au chat impossibles |
-| PostgreSQL arrêté | `docker compose stop postgres` | Les nouveaux messages ne peuvent plus être enregistrés (affichés « not delivered ») ; comptes et historique indisponibles. Non couvert par un test automatique |
+| PostgreSQL arrêté | `docker compose stop postgres` | Les nouveaux messages ne peuvent plus être enregistrés (affichés « non remis ») ; comptes et historique indisponibles. Non couvert par un test automatique |
 
 ### Tableau de bord de supervision
 
@@ -194,6 +293,16 @@ directement les services toutes les 2 secondes et affiche :
 
 C'est l'écran à montrer pendant les scénarios de panne ci-dessus.
 
+<p align="center">
+  <img src="docs/images/dashboard-ok.png" alt="Tous les services en ligne" width="49%">
+  <img src="docs/images/dashboard-broker1-arrete.png" alt="broker1 arrêté" width="49%">
+</p>
+<p align="center"><em>Tous les services en ligne · broker1 arrêté</em></p>
+<p align="center">
+  <img src="docs/images/gateway-arretee.png" alt="Gateway arrêtée : reconnexion et message non remis" width="70%">
+</p>
+<p align="center"><em>Gateway arrêtée : reconnexion et message non remis</em></p>
+
 ### Vérification de la cohérence entre brokers
 
 `consistency_check.py` compare, pour chaque file, l'identifiant et une empreinte du contenu de
@@ -210,7 +319,8 @@ jusqu'à 4 fois avant d'être signalée.
 
 Démonstration : arrêter `producer`, `consumer` et `gateway`, lancer le script (`COHÉRENT`),
 arrêter broker3, publier quelques messages sur broker1, relancer broker3, relancer le script :
-les messages manqués par broker3 sont listés. L'outil détecte les écarts mais ne les corrige pas.
+broker3 rattrape les messages manqués lors de sa resynchronisation ; s'il reste un écart,
+il est listé. L'outil détecte les écarts mais ne les corrige pas.
 
 ## 6. Mesures de performance
 
@@ -230,27 +340,38 @@ docker compose start producer consumer gateway
 file. `failover_test.py` envoie des messages pendant 60 s : arrêter broker1 avec
 `docker compose stop broker1` pendant l'exécution pour observer le basculement.
 
-Résultats moyens (une seule machine ; 3 essais pour broker1, 2 pour broker-solo) :
+Résultats du run 1 (une seule machine) :
 
 | Producteurs | Débit avec réplication | Débit sans réplication | Rapport | Latence moyenne avec / sans |
 |---|---|---|---|---|
-| 1 | 32,2 msg/s | 75,2 msg/s | 2,3 | 31,0 ms / 13,0 ms |
-| 5 | 71,3 msg/s | 171,0 msg/s | 2,4 | 69,4 ms / 28,2 ms |
-| 10 | 74,5 msg/s | 144,5 msg/s | 1,9 | 133,1 ms / 68,0 ms |
+| 1 | 36,7 msg/s | 86,2 msg/s | 2,3 | 27,0 ms / 11,3 ms |
+| 5 | 59,1 msg/s | 172,3 msg/s | 2,9 | 83,9 ms / 28,2 ms |
+| 10 | 57,3 msg/s | 141,5 msg/s | 2,5 | 173,4 ms / 69,2 ms |
 
-La réplication synchrone vers deux pairs coûte donc environ un facteur 2 en débit et en
-latence, en échange de la tolérance à la panne d'un broker. Détails, essais bruts,
-interprétation et limites de la méthode : [`results/benchmark_results.md`](results/benchmark_results.md).
+<p align="center">
+  <img src="docs/images/benchmark.png" alt="Débit et latence, avec et sans réplication" width="70%">
+</p>
+<p align="center"><em>Débit et latence, avec et sans réplication</em></p>
+
+La réplication synchrone vers deux pairs divise le débit par 2,3 à 2,9 et multiplie la latence
+par 2,4 à 3, en échange de la tolérance à la panne d'un broker. Détails et limites de la
+méthode : [`results/benchmark_results.md`](results/benchmark_results.md).
+
+`failover_test.py` a mesuré une **coupure de basculement de 0,26 s**. Les envois suivants
+prennent environ 2 s, ce qui correspond au délai d'attente du pair arrêté.
+
+<p align="center">
+  <img src="docs/images/failover.png" alt="Sortie de failover_test.py" width="70%">
+</p>
+<p align="center"><em>Sortie de failover_test.py</em></p>
 
 ## 7. Limites connues
 
 - **Réplication au mieux (best effort)** : si un pair est arrêté pendant une publication ou
-  un acquittement, les copies divergent, et il n'existe pas de resynchronisation au
-  redémarrage. `consistency_check.py` **détecte** ces écarts mais ne les corrige pas. Un
-  broker qui était arrêté peut recharger un message déjà acquitté ailleurs : la gateway
-  l'écarte si le destinataire l'a déjà confirmé, et l'interface filtre les doublons grâce à
-  l'identifiant. Deux copies arrivées avant la première confirmation ne sont filtrées que par
-  l'interface (garantie at-least-once).
+  un acquittement, sa copie est manquante ou périmée jusqu'à son redémarrage et sa
+  resynchronisation. `consistency_check.py` **détecte** les écarts restants mais ne les corrige
+  pas. La gateway écarte un message déjà confirmé et l'interface filtre les doublons grâce à
+  l'identifiant (garantie at-least-once).
 - La réplication est synchrone : un pair lent ou en panne ralentit les publications
   (délai maximal de 2 s par pair).
 - **Points de défaillance uniques** : la gateway, le service `users` et PostgreSQL n'existent
@@ -264,7 +385,8 @@ interprétation et limites de la méthode : [`results/benchmark_results.md`](res
   les origines (projet pédagogique).
 - Pas de groupes, de réponse à un message, de modification de message, de messages vocaux,
   de photo de profil ni de chiffrement de bout en bout.
-- Les mesures ont été faites sur une seule machine, avec peu d'essais.
+- Les brokers n'ont pas d'authentification et leurs ports sont publiés sur la machine hôte.
+- Les mesures viennent d'un seul run sur une seule machine.
 
 ## 8. Technologies
 
@@ -290,6 +412,7 @@ d'un assistant d'IA (Claude, Anthropic). Le code a été relu, testé et expliqu
 ├── benchmark.py          mesures de performance
 ├── consistency_check.py  vérification de la cohérence entre brokers
 ├── failover_test.py      mesure du basculement
+├── docs/images/          captures et figures de ce README
 ├── docker-compose.yml    déploiement de tous les services
 ├── Dockerfile
 ├── requirements.txt
@@ -299,9 +422,3 @@ d'un assistant d'IA (Claude, Anthropic). Le code a été relu, testé et expliqu
 └── results/              résultats expérimentaux (mesures, figure, résultat des tests)
 ```
 
-## 10. Équipe
-
-| Membre | Contributions principales |
-|---|---|
-| Nasyr Habiba (`habiba006-n`) | Architecture et broker (réplication, redelivery, basculement, stockage durable), Docker Compose, service utilisateurs, gateway et historique, page de connexion et premières versions du chat, tests, mesures de performance |
-| Hamdi Rania (`rania006`) | Fonctions du chat : partage de fichiers, blocage, indicateurs de livraison, suppression de messages, séparateurs de date ; réplication des acquittements et détection des doublons dans le broker ; reprise des messages non publiés dans la gateway |
